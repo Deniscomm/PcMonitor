@@ -52,6 +52,11 @@ dotnet publish .\src\PcMonitor\PcMonitor.csproj -c Release -r win-x64 --self-con
 
 Эта конфигурация **не является автономным одним EXE**: сохраняйте содержимое папки `app\` вместе. На компьютере, где нет .NET SDK, для запуска потребуется **.NET 10 Desktop Runtime x64**. Для части датчиков могут понадобиться PawnIO и права администратора.
 
+## Авторы
+
+- Deniscomm — автор проекта.
+- [DeepSeek AI](https://github.com/deepseek-ai) — соавтор с AI-помощью.
+
 ## Лицензия
 
 Проект распространяется по лицензии [MIT](LICENSE).
