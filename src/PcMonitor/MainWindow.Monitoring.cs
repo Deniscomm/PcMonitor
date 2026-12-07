@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Media;
 using System.Runtime.InteropServices;
@@ -57,10 +58,29 @@ public partial class MainWindow
 
             if (structureChanged) Sensors.NotifyStructureChanged();
 
+            SensorInventoryChange inventoryChange = _sensorPresenceTracker.Observe(readings);
+            if (inventoryChange.Appeared.Count > 0 || inventoryChange.Disappeared.Count > 0)
+            {
+                ApplicationLog.Information(
+                    LocalizationKeys.LogSensorInventoryChanged,
+                    ApplicationLog.TextValue(string.Join("; ", inventoryChange.Appeared)),
+                    ApplicationLog.TextValue(string.Join("; ", inventoryChange.Disappeared)));
+            }
+
             _context.LastUpdate = timestamp;
             // Каталог метрик сам применяет правила IsMeasurement. Передаём полный
             // снимок, чтобы агрегаты не терялись из-за раннего фильтра источника.
             List<SensorRow> measurements = _context.Rows.ToList();
+            HashSet<string> currentSensorIds = readings
+                .Where(static reading => reading.Value.HasValue)
+                .Select(static reading => reading.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            List<SensorRow> currentMeasurements = measurements
+                .Where(row => currentSensorIds.Contains(row.Id))
+                .ToList();
+            foreach (ThresholdAlertEvent alert in _thresholdAlertTracker.Observe(currentMeasurements, _settings, timestamp))
+                LogThresholdAlert(alert);
+
             foreach (TileViewModel tile in _context.Tiles)
                 tile.Update(measurements, _settings);
 
@@ -68,21 +88,157 @@ public partial class MainWindow
             UpdateStatus(timestamp);
             CheckAlarms();
 
+            if (timestamp - _lastApplicationLogSnapshot >= TimeSpan.FromMinutes(5))
+            {
+                _lastApplicationLogSnapshot = timestamp;
+                ApplicationLog.Information(
+                    LocalizationKeys.LogMonitoringSnapshot,
+                    readings.Count,
+                    measurements.Count(row => row.HasValue),
+                    MetricValue(MetricCatalog.CpuTemperature, measurements),
+                    MetricValue(MetricCatalog.CpuLoad, measurements),
+                    MetricValue(MetricCatalog.GpuTemperature, measurements),
+                    MetricValue(MetricCatalog.GpuLoad, measurements),
+                    MetricValue(MetricCatalog.RamLoad, measurements));
+            }
+
             if (_logger is not null)
             {
-                try
+                CheckDiskSpace(timestamp);
+                TimeSpan sampleInterval = TimeSpan.FromSeconds(Math.Clamp(_settings.CsvSampleIntervalSeconds, 1, 60));
+                if (timestamp - _lastCsvSample >= sampleInterval)
                 {
-                    _logger.WriteSnapshot(readings, timestamp);
-                }
-                catch (Exception ex)
-                {
-                    StopLogging();
-                    SetStatus(LocalizationManager.Get(LocalizationKeys.CsvStopped).Replace("{0}", ex.Message, StringComparison.Ordinal));
+                    _lastCsvSample = timestamp;
+                    try
+                    {
+                        _logger.WriteSnapshot(readings, timestamp);
+                    }
+                    catch (Exception ex)
+                    {
+                        ApplicationLog.Error(LocalizationKeys.LogCsvWriteFailed, ex);
+                        StopLogging();
+                        SetStatus(LocalizationManager.Get(LocalizationKeys.CsvStopped).Replace("{0}", ex.Message, StringComparison.Ordinal));
+                    }
                 }
             }
         }
-        private void OnServiceFailed(string message) =>
-            Dispatcher.BeginInvoke(new Action(() => SetStatus(string.Format(LocalizationManager.Get(LocalizationKeys.SensorError), message), Theme.Bad)));
+        private void OnServiceFailed(string englishMessage, string localizedMessage)
+        {
+            ApplicationLog.ErrorLocalized(
+                LocalizationKeys.LogMonitoringFailed,
+                new LocalizedLogValue(englishMessage, localizedMessage));
+            Dispatcher.BeginInvoke(new Action(() => SetStatus(
+                string.Format(LocalizationManager.Get(LocalizationKeys.SensorError), localizedMessage), Theme.Bad)));
+        }
+
+        private void OnServiceWarning(string message)
+        {
+            LocalizedLogValue details = message == LocalizationKeys.LogRustMonitorMissingExecutable
+                ? ApplicationLog.ResourceValue(message)
+                : ApplicationLog.TextValue(message);
+            ApplicationLog.Warning(LocalizationKeys.LogRustMonitorUnavailable, details);
+        }
+
+        private void OnSensorReadFailed(string hardware, string sensor, string reason) =>
+            ApplicationLog.ErrorLocalized(
+                LocalizationKeys.LogSensorReadFailed,
+                ApplicationLog.TextValue($"{hardware} / {sensor}"),
+                reason);
+
+        private void LogThresholdAlert(ThresholdAlertEvent alert)
+        {
+            LocalizedLogValue sensorName = alert.SensorNameKey is { } sensorNameKey
+                ? ApplicationLog.ResourceValue(sensorNameKey)
+                : ApplicationLog.TextValue(alert.SensorName);
+            LocalizedLogValue severity = ApplicationLog.ResourceValue(alert.SeverityKey);
+            LocalizedLogValue previousSeverity = ApplicationLog.ResourceValue(alert.PreviousSeverityKey);
+            LocalizedLogValue duration = ApplicationLog.DurationValue(alert.Duration);
+            switch (alert.Transition)
+            {
+                case ThresholdAlertTransition.Started:
+                    ApplicationLog.Warning(
+                        LocalizationKeys.LogAlertTriggered,
+                        sensorName,
+                        severity,
+                        alert.Value,
+                        alert.Unit,
+                        alert.Threshold);
+                    break;
+                case ThresholdAlertTransition.SeverityChanged:
+                    ApplicationLog.Warning(
+                        LocalizationKeys.LogAlertSeverityChanged,
+                        sensorName,
+                        previousSeverity,
+                        severity,
+                        alert.Value,
+                        alert.Unit,
+                        alert.Threshold,
+                        duration);
+                    break;
+                case ThresholdAlertTransition.Recovered:
+                    ApplicationLog.Information(
+                        LocalizationKeys.LogAlertRecovered,
+                        sensorName,
+                        alert.Value,
+                        alert.Unit,
+                        duration);
+                    break;
+            }
+        }
+
+        private void CheckDiskSpace(DateTime timestamp)
+        {
+            if (timestamp - _lastDiskSpaceCheck < TimeSpan.FromMinutes(1)) return;
+            _lastDiskSpaceCheck = timestamp;
+
+            try
+            {
+                if (_logger is null) return;
+                string? root = Path.GetPathRoot(Path.GetFullPath(_logger.FilePath));
+                if (string.IsNullOrWhiteSpace(root))
+                    throw new IOException("The CSV destination has no drive root.");
+
+                var drive = new DriveInfo(root);
+                double freeGigabytes = drive.AvailableFreeSpace / (1024d * 1024d * 1024d);
+                bool isLow = freeGigabytes < _settings.LowDiskSpaceWarningGb;
+                if (_diskSpaceWarningActive != isLow)
+                {
+                    if (isLow)
+                    {
+                        ApplicationLog.Warning(
+                            LocalizationKeys.LogDiskSpaceLow,
+                            root,
+                            freeGigabytes,
+                            _settings.LowDiskSpaceWarningGb);
+                    }
+                    else if (_diskSpaceWarningActive == true)
+                    {
+                        ApplicationLog.Information(LocalizationKeys.LogDiskSpaceRecovered, freeGigabytes, root);
+                    }
+
+                    _diskSpaceWarningActive = isLow;
+                }
+            }
+            catch (Exception exception)
+            {
+                if (timestamp - _lastDiskSpaceErrorLog < TimeSpan.FromMinutes(15)) return;
+                _lastDiskSpaceErrorLog = timestamp;
+                ApplicationLog.Error(
+                    LocalizationKeys.LogDiskSpaceCheckFailed,
+                    $"{exception.GetType().Name}: {exception.Message}");
+            }
+        }
+
+        private static string MetricValue(string key, IReadOnlyList<SensorRow> rows)
+        {
+            MetricDefinition? metric = MetricCatalog.Aggregates.FirstOrDefault(candidate => candidate.Key == key);
+            double? value = metric?.Resolve(rows);
+            if (value is not double measured) return "—";
+
+            string formatted = measured.ToString("0.#", CultureInfo.InvariantCulture);
+            string unit = metric?.Unit ?? string.Empty;
+            return string.IsNullOrWhiteSpace(unit) ? formatted : $"{formatted} {unit}";
+        }
 
         private void SetStatus(string text) => SetStatus(text, Theme.TextDim);
 

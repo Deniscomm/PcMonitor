@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
+using PcMonitor.Core.Diagnostics;
 using LibreHardwareMonitor.Hardware;
 
 namespace PcMonitor.Core;
@@ -25,7 +26,7 @@ public sealed class SensorRow : INotifyPropertyChanged
         TypeOrder = SensorCatalog.TypeOrder(reading.SensorType);
         Sensor = reading.SensorName;
         TypeName = LocalizationManager.T(SensorCatalog.TypeName(reading.SensorType));
-        IsThreshold = SensorCatalog.IsThresholdSensor(reading.SensorType, reading.SensorName);
+        IsThreshold = RustSensorPolicyBridge.IsThresholdSensor(reading.SensorType, reading.SensorName);
         History = new HistoryBuffer(Math.Clamp(settings.HistoryPoints, 60, 20000));
         Rule = rule;
         Apply(reading, settings);
@@ -164,7 +165,10 @@ public sealed class SensorRow : INotifyPropertyChanged
         if (DisplayValue.HasValue)
         {
             double v = DisplayValue.Value;
-            _automaticPlausibility = Type != SensorType.Temperature || v < settings.MaxPlausibleTemperature;
+            _automaticPlausibility = RustSensorPolicyBridge.IsAutomaticallyPlausible(
+                Type,
+                v,
+                settings.MaxPlausibleTemperature);
             IsPlausible = Rule?.PlausibilityOverride ?? _automaticPlausibility;
 
             if (IsPlausible)
@@ -230,12 +234,14 @@ public sealed class SensorRow : INotifyPropertyChanged
         double value = DisplayValue.Value;
         bool isTemperature = Type == SensorType.Temperature;
         ThresholdProfile profile = settings.ThresholdsFor(HardwareGroup);
-
-        IsAlert = isTemperature && value >= profile.Critical;
+        int alertLevel = isTemperature
+            ? RustDiagnosticsPolicyBridge.AlertLevel(value, profile.Warning, profile.Critical)
+            : 0;
+        IsAlert = isTemperature && alertLevel == 2;
 
         if (isTemperature)
         {
-            ValueBrush = value >= profile.Critical ? Theme.Bad : value >= profile.Warning ? Theme.Warn : Theme.Good;
+            ValueBrush = alertLevel == 2 ? Theme.Bad : alertLevel == 1 ? Theme.Warn : Theme.Good;
             BarBrush = ValueBrush;
         }
         else if (Type is SensorType.Load or SensorType.Level or SensorType.Control)

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using PcMonitor.Core.Testing;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 
@@ -63,20 +64,20 @@ public static class BenchmarkSuite
                 local += 2_000_000;
             }
 
-            operations += local;
-        }
+                operations += local;
+            }
 
-        double seconds = Math.Max(0.001, stopwatch.Elapsed.TotalSeconds);
-        double mops = operations / seconds / 1_000_000;
-        double checksum = accumulator + (hash & 0xFFFF);
-        return new BenchmarkResult(
+            (double mops, int score) = RustBenchmarkPolicyBridge.CpuOperationsPerSecond(
+                operations, stopwatch.Elapsed.TotalSeconds);
+            double checksum = accumulator + (hash & 0xFFFF);
+            return new BenchmarkResult(
             BenchmarkKind.CpuSingle,
-            "Процессор, один поток",
-            mops,
-            "млн оп/с",
-            (int)Math.Round(mops * 10),
-            stopwatch.Elapsed,
-            $"контрольная сумма {checksum:0.###}");
+                "Процессор, один поток",
+                mops,
+                "млн оп/с",
+                score,
+                stopwatch.Elapsed,
+                $"контрольная сумма {checksum:0.###}");
     }
 
     /// <summary>Та же нагрузка, но во всех потоках (аналог Cinebench multi).</summary>
@@ -113,14 +114,14 @@ public static class BenchmarkSuite
             checksums[index] = accumulator + (hash & 0xFFFF);
         });
 
-        double seconds = Math.Max(0.001, stopwatch.Elapsed.TotalSeconds);
-        double mops = perThread.Sum() / seconds / 1_000_000;
+        (double mops, int score) = RustBenchmarkPolicyBridge.CpuOperationsPerSecond(
+            perThread.Sum(), stopwatch.Elapsed.TotalSeconds);
         return new BenchmarkResult(
             BenchmarkKind.CpuMulti,
             "Процессор, все потоки",
             mops,
             "млн оп/с",
-            (int)Math.Round(mops * 10),
+            score,
             stopwatch.Elapsed,
             $"потоков {threads}, контрольная сумма {checksums.Sum():0.###}");
     }
@@ -165,8 +166,8 @@ public static class BenchmarkSuite
             bytesMoved += (long)elements * sizeof(double) * 3;
         }
 
-        double seconds = Math.Max(0.001, stopwatch.Elapsed.TotalSeconds);
-        double gbPerSecond = bytesMoved / seconds / 1024 / 1024 / 1024;
+        (double gbPerSecond, int score) = RustBenchmarkPolicyBridge.MemoryBandwidthPerSecond(
+            bytesMoved, stopwatch.Elapsed.TotalSeconds);
         double checksum = c[0] + c[elements / 2] + c[^1];
 
         return new BenchmarkResult(
@@ -174,7 +175,7 @@ public static class BenchmarkSuite
             "Пропускная способность памяти",
             gbPerSecond,
             "ГБ/с",
-            (int)Math.Round(gbPerSecond * 100),
+            score,
             stopwatch.Elapsed,
             $"буфер {megabytes} МБ, контрольная сумма {checksum:0.###}");
     }
@@ -202,14 +203,14 @@ public static class BenchmarkSuite
             accesses += 200_000;
         }
 
-        double seconds = Math.Max(0.001, stopwatch.Elapsed.TotalSeconds);
-        double nanoseconds = seconds * 1_000_000_000 / Math.Max(1, accesses);
+        (double nanoseconds, int score) = RustBenchmarkPolicyBridge.MemoryLatencyNanoseconds(
+            accesses, stopwatch.Elapsed.TotalSeconds);
         return new BenchmarkResult(
             BenchmarkKind.MemoryLatency,
             "Задержка доступа к памяти",
             nanoseconds,
             "нс",
-            (int)Math.Round(1000 / Math.Max(0.001, nanoseconds)),
+            score,
             stopwatch.Elapsed,
             $"цепочка {megabytes} МБ, проверка {index}");
     }
@@ -261,14 +262,14 @@ public static class BenchmarkSuite
             NativeFile.Flush(handle);
             stopwatch.Stop();
 
-            double seconds = Math.Max(0.001, stopwatch.Elapsed.TotalSeconds);
-            double mbPerSecond = written / seconds / 1024 / 1024;
+            (double mbPerSecond, int score) = RustBenchmarkPolicyBridge.DiskThroughputPerSecond(
+                written, stopwatch.Elapsed.TotalSeconds);
             return new BenchmarkResult(
                 BenchmarkKind.DiskSequentialWrite,
                 "Диск: последовательная запись",
                 mbPerSecond,
                 "МБ/с",
-                (int)Math.Round(mbPerSecond),
+                score,
                 stopwatch.Elapsed,
                 $"записано {written / 1024 / 1024} МБ без буферизации (обход кэша ОС)");
         }
@@ -310,14 +311,14 @@ public static class BenchmarkSuite
             }
 
             stopwatch.Stop();
-            double seconds = Math.Max(0.001, stopwatch.Elapsed.TotalSeconds);
-            double mbPerSecond = read / seconds / 1024 / 1024;
+            (double mbPerSecond, int score) = RustBenchmarkPolicyBridge.DiskThroughputPerSecond(
+                read, stopwatch.Elapsed.TotalSeconds);
             return new BenchmarkResult(
                 BenchmarkKind.DiskSequentialRead,
                 "Диск: последовательное чтение",
                 mbPerSecond,
                 "МБ/с",
-                (int)Math.Round(mbPerSecond),
+                score,
                 stopwatch.Elapsed,
                 $"прочитано {read / 1024 / 1024} МБ без буферизации (обход кэша ОС)");
         }
@@ -347,14 +348,14 @@ public static class BenchmarkSuite
             stream.Flush(true);
         }
 
-        double seconds = Math.Max(0.001, stopwatch.Elapsed.TotalSeconds);
-        double mbPerSecond = written / seconds / 1024 / 1024;
+        (double mbPerSecond, int score) = RustBenchmarkPolicyBridge.DiskThroughputPerSecond(
+            written, stopwatch.Elapsed.TotalSeconds);
         return new BenchmarkResult(
             BenchmarkKind.DiskSequentialWrite,
             "Диск: последовательная запись",
             mbPerSecond,
             "МБ/с",
-            (int)Math.Round(mbPerSecond),
+            score,
             stopwatch.Elapsed,
             $"записано {written / 1024 / 1024} МБ (буферизованный режим)");
     }
@@ -377,14 +378,14 @@ public static class BenchmarkSuite
             }
         }
 
-        double seconds = Math.Max(0.001, stopwatch.Elapsed.TotalSeconds);
-        double mbPerSecond = read / seconds / 1024 / 1024;
+        (double mbPerSecond, int score) = RustBenchmarkPolicyBridge.DiskThroughputPerSecond(
+            read, stopwatch.Elapsed.TotalSeconds);
         return new BenchmarkResult(
             BenchmarkKind.DiskSequentialRead,
             "Диск: последовательное чтение",
             mbPerSecond,
             "МБ/с",
-            (int)Math.Round(mbPerSecond),
+            score,
             stopwatch.Elapsed,
             $"прочитано {read / 1024 / 1024} МБ (буферизованный режим, возможен кэш ОС)");
     }
@@ -439,8 +440,8 @@ public static class BenchmarkSuite
             if (write) NativeFile.Flush(handle);
             stopwatch.Stop();
 
-            double seconds = Math.Max(0.001, stopwatch.Elapsed.TotalSeconds);
-            double iops = done / seconds;
+            (double iops, int score) = RustBenchmarkPolicyBridge.DiskOperationsPerSecond(
+                done, stopwatch.Elapsed.TotalSeconds);
             double mbPerSecond = iops * blockSize / 1024 / 1024;
             latencies.Sort();
             double median = latencies.Count > 0 ? latencies[latencies.Count / 2] : 0;
@@ -450,7 +451,7 @@ public static class BenchmarkSuite
                 write ? "Диск: случайная запись 4К" : "Диск: случайное чтение 4К",
                 iops,
                 "IOPS",
-                (int)Math.Round(iops),
+                score,
                 stopwatch.Elapsed,
                 $"{mbPerSecond:0.0} МБ/с, медиана задержки {median:0.00} мс, операций {done}, без буферизации");
         }
@@ -496,8 +497,8 @@ public static class BenchmarkSuite
 
         stream.Flush(true);
         stopwatch.Stop();
-        double seconds = Math.Max(0.001, stopwatch.Elapsed.TotalSeconds);
-        double iops = done / seconds;
+        (double iops, int score) = RustBenchmarkPolicyBridge.DiskOperationsPerSecond(
+            done, stopwatch.Elapsed.TotalSeconds);
         double mbPerSecond = iops * blockSize / 1024 / 1024;
         latencies.Sort();
         double median = latencies.Count > 0 ? latencies[latencies.Count / 2] : 0;
@@ -507,7 +508,7 @@ public static class BenchmarkSuite
             write ? "Диск: случайная запись 4К" : "Диск: случайное чтение 4К",
             iops,
             "IOPS",
-            (int)Math.Round(iops),
+            score,
             stopwatch.Elapsed,
             $"{mbPerSecond:0.0} МБ/с, медиана задержки {median:0.00} мс, операций {done}, буферизованный режим");
     }

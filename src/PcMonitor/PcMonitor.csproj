@@ -19,7 +19,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
+    <AssemblyVersion>1.0.1</AssemblyVersion>
+    <FileVersion>1.0.1</FileVersion>
     <Product>PC Monitor</Product>
     <Company>Deniscomm (Discord)</Company>
     <Authors>Deniscomm (Discord)</Authors>
@@ -28,6 +30,12 @@
     <Description>Мониторинг всех датчиков компьютера: температуры, напряжения, вентиляторы, нагрузки, частоты, мощности.</Description>
     <NoWarn>$(NoWarn);CS0618</NoWarn>
     <NeutralLanguage>ru-RU</NeutralLanguage>
+    <RustProjectDirectory>$(MSBuildProjectDirectory)\..\..\src-rust\pcmonitor-core</RustProjectDirectory>
+    <RustTargetProfile Condition="'$(Configuration)' == 'Release'">release</RustTargetProfile>
+    <RustTargetProfile Condition="'$(Configuration)' != 'Release'">debug</RustTargetProfile>
+    <RustBuildArgument Condition="'$(Configuration)' == 'Release'">--release</RustBuildArgument>
+    <RustCargo Condition="Exists('$(MSBuildProjectDirectory)\..\..\.work\tools\cargo\bin\cargo.exe')">$(MSBuildProjectDirectory)\..\..\.work\tools\cargo\bin\cargo.exe</RustCargo>
+    <RustCargo Condition="'$(RustCargo)' == ''">cargo</RustCargo>
   </PropertyGroup>
 
   <ItemGroup>
@@ -49,7 +57,15 @@
     <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
   </ItemGroup>
 
+  <Target Name="BuildRustCoreForApp" BeforeTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="&quot;$(RustCargo)&quot; build --manifest-path &quot;$(RustProjectDirectory)\Cargo.toml&quot; $(RustBuildArgument)" />
+    <Copy SourceFiles="$(RustProjectDirectory)\target\$(RustTargetProfile)\pcmonitor_core.dll"
+          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="CopyRustCoreToPublish" AfterTargets="Publish" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Copy SourceFiles="$(RustProjectDirectory)\target\$(RustTargetProfile)\pcmonitor_core.dll"
+          DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>
-
-
-

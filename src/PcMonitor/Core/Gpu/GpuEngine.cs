@@ -78,53 +78,17 @@ public sealed class GpuEngine : IDisposable
     /// <summary>Описание доступных сцен: каждая проверяет своё.</summary>
     public static IReadOnlyList<GpuSceneInfo> Scenes { get; } = new List<GpuSceneInfo>
     {
-        new("freecam", "Свободная камера — ходьба/полёт",
-            "Настоящая свободная 3D-камера: WASD, Space/Ctrl и мышь/стрелки. Есть пол, стены, свет и коллизия визуального пространства.", false),
-        new("raytrace", "Трассировка лучей",
-            "Настоящая трассировка: зеркальная, стеклянная и матовая сферы, шахматный пол, до 9 отражений " +
-            "и несколько лучей на пиксель — честная проверка вычислительных блоков видеокарты.", false),
-        new("fur", "Мех и волокна",
-            "Пушистый тор с процедурными волокнами, объёмной поверхностью и многослойным затенением.", false),
-        new("room", "Комната с отражениями",
-            "Красный куб, синяя сфера, медный тор и резкие отражения, рассчитанные дополнительными лучами.", false),
-        new("hall", "Зал с отражениями",
-            "Длинный зал с зеркальным полом, светящимися панелями и повторным проходом луча отражения — " +
-            "сцена проверяет трассировку отражений и плотность шейдеров.", true),
-        new("planet", "Планета с кольцами",
-            "Реймарчинг сферы, процедурные полосы газа, полупрозрачные кольца и звёздное поле. " +
-            "Проверяет точность вычислений с плавающей точкой и смешанную нагрузку.", false),
-        new("sunset", "Закат над водой",
-            "Небо с облаками, солнце и отражение в воде с волнами. Проверяет шейдеры отражений " +
-            "и работу с производными функции шума.", false),
-        new("city", "Ночной город",
-            "Реймарчинг кварталов со светящимися окнами и туманом. Тяжёлые циклы с ветвлениями — " +
-            "проверяет, как видеокарта справляется с расходящимися лучами.", false),
-        new("tunnel", "Неоновый тоннель",
-            "Несущийся навстречу тоннель с кольцами и спицами: заливка, прозрачность и мелкая структура. " +
-            "Хорошо показывает стабильность на больших разрешениях.", false),
-        new("galaxy", "Галактика",
-            "Более тысячи аддитивных частиц в спиральных рукавах: каждый пиксель суммирует вклад всех " +
-            "самая тяжёлая сцена по ALU и смешиванию.", false),
-        new("fractal", "Фрактал (зум)",
-            "Бесконечный зум множества Мандельброта: до 620 итераций на пиксель, " +
-            "проверяет устойчивость вычислений на пределе точности.", false),
-        new("raymarch", "Фрактал (реймарчинг)",
-            "Реймарчинг фрактала Mandelbulb: тяжёлые пиксельные вычисления, как в тяжёлых игровых сценах.", false),
-        new("particles", "Частицы",
-            "Десятки тысяч аналитических частиц с аддитивным смешиванием: проверка заливки и ALU.", false),
-        new("terrain", "Ландшафт",
-            "Реймарчинг ландшафта с фрактальным шумом в несколько октав: смешанная нагрузка.", false),
-        new("julia", "Множество Жюлиа",
-            "До 900 итераций на пиксель — самая тяжёлая вычислительная сцена.", false),
-        new("bloom", "Постобработка (многопроходная)",
-            "Сцена с многопроходным размытием: проверяет пропускную способность памяти видеокарты.", true),
+        new("freecam", false), new("raytrace", false), new("fur", false), new("room", false),
+        new("hall", true), new("planet", false), new("sunset", false), new("city", false),
+        new("tunnel", false), new("galaxy", false), new("fractal", false), new("raymarch", false),
+        new("particles", false), new("terrain", false), new("julia", false), new("bloom", true),
     };
 
     /// <summary>Сведения о выбранном адаптере.</summary>
     public GpuAdapterInfo Adapter { get; }
 
     /// <summary>Диагностика создания устройства (если аппаратное не поднялось).</summary>
-    public string DeviceDiagnostics { get; private set; } = "аппаратное устройство создано";
+    public string DeviceDiagnostics { get; private set; } = LocalizationManager.Get(LocalizationKeys.GpuDiagnosticsDeviceCreated);
 
     /// <summary>Используется программный растеризатор вместо видеокарты.</summary>
     public bool UsedSoftwareRenderer { get; private set; }
@@ -132,7 +96,7 @@ public sealed class GpuEngine : IDisposable
     public GpuEngine(int adapterIndex = 0)
     {
         Adapter = EnumerateAdapters().FirstOrDefault(a => a.Index == adapterIndex)
-                  ?? new GpuAdapterInfo(0, "Основная видеокарта", 0, 0, 0, false);
+                  ?? new GpuAdapterInfo(0, LocalizationManager.Get(LocalizationKeys.GpuAdapterPrimary), 0, 0, 0, false);
 
         ID3D11Device? device = null;
         ID3D11DeviceContext? context = null;
@@ -140,7 +104,7 @@ public sealed class GpuEngine : IDisposable
         // Honour the requested DXGI adapter. Explicit adapters require DriverType.Unknown.
         using IDXGIFactory1 factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
         if (factory.EnumAdapters1((uint)Math.Max(0, adapterIndex), out IDXGIAdapter1? selected).Failure || selected is null)
-            throw new ArgumentOutOfRangeException(nameof(adapterIndex), "Видеокарта не найдена.");
+            throw new ArgumentOutOfRangeException(nameof(adapterIndex), LocalizationManager.Get(LocalizationKeys.GpuErrorAdapterNotFound));
         using (selected)
         {
             FeatureLevel[] fullLevels = { FeatureLevel.Level_11_1, FeatureLevel.Level_11_0 };
@@ -151,7 +115,7 @@ public sealed class GpuEngine : IDisposable
             {
                 context?.Dispose();
                 device?.Dispose();
-                DeviceDiagnostics = $"Выбранная видеокарта: {result.Description}; ";
+                DeviceDiagnostics = LocalizationManager.Format(LocalizationKeys.GpuDiagnosticsSelectedAdapter, null, result.Description);
                 result = D3D11.D3D11CreateDevice(
                     selected, DriverType.Unknown, DeviceCreationFlags.BgraSupport,
                     new[] { FeatureLevel.Level_11_0 }, out device, out _, out context);
@@ -160,7 +124,7 @@ public sealed class GpuEngine : IDisposable
             {
                 context?.Dispose();
                 device?.Dispose();
-                DeviceDiagnostics += $"аппаратный D3D11: {result.Description}; WARP: ";
+                DeviceDiagnostics += LocalizationManager.Format(LocalizationKeys.GpuDiagnosticsHardwareD3d, null, result.Description);
                 result = D3D11.D3D11CreateDevice(
                     null, DriverType.Warp, DeviceCreationFlags.BgraSupport, fullLevels,
                     out device, out _, out context);
@@ -171,7 +135,7 @@ public sealed class GpuEngine : IDisposable
             {
                 context?.Dispose();
                 device?.Dispose();
-                throw new InvalidOperationException("Не удалось создать устройство Direct3D 11: " + result.Description);
+                throw new InvalidOperationException(LocalizationManager.Format(LocalizationKeys.GpuErrorDeviceCreate, null, result.Description));
             }
         }
         _device = device;
@@ -184,7 +148,7 @@ public sealed class GpuEngine : IDisposable
             using IDXGIDevice dxgiDevice = _device.QueryInterface<IDXGIDevice>();
             using IDXGIAdapter dxgiAdapter = dxgiDevice.GetAdapter();
 
-            string name = "Видеоадаптер";
+            string name = LocalizationManager.Get(LocalizationKeys.GpuAdapterGeneric);
             long memory = 0;
 
             try
@@ -220,7 +184,7 @@ public sealed class GpuEngine : IDisposable
         catch (Exception ex)
         {
             // Оставляем сведения, полученные перечислением адаптеров.
-            DeviceDiagnostics += $"; данные адаптера: {ex.GetType().Name}: {ex.Message}";
+            DeviceDiagnostics += LocalizationManager.Format(LocalizationKeys.GpuDiagnosticsAdapterInfo, null, ex.GetType().Name, ex.Message);
         }
 
         try
@@ -277,7 +241,7 @@ public sealed class GpuEngine : IDisposable
 
                 using (adapter)
                 {
-                    string name = "Видеоадаптер";
+                    string name = LocalizationManager.Get(LocalizationKeys.GpuAdapterGeneric);
                     long memory = 0;
                     uint vendorId = 0;
                     uint deviceId = 0;
@@ -320,7 +284,7 @@ public sealed class GpuEngine : IDisposable
         }
 
         if (adapters.Count == 0)
-            adapters.Add(new GpuAdapterInfo(0, "Основная видеокарта", 0, 0, 0, false));
+            adapters.Add(new GpuAdapterInfo(0, LocalizationManager.Get(LocalizationKeys.GpuAdapterPrimary), 0, 0, 0, false));
 
         return adapters;
     }
@@ -353,7 +317,7 @@ public sealed class GpuEngine : IDisposable
         token.ThrowIfCancellationRequested();
         EnsureSize(ThumbnailWidth, ThumbnailHeight);
         GpuSceneInfo scene = Scenes.FirstOrDefault(s => s.Name.Equals(sceneName, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException("Неизвестная сцена.", nameof(sceneName));
+            ?? throw new ArgumentException(LocalizationManager.Get(LocalizationKeys.GpuErrorUnknownScene), nameof(sceneName));
         const float previewQuality = 0.25f;
         RenderFrame(scene.Name, time, previewQuality, 1, (long)(time * 60), token, camera);
         _context.Flush();
@@ -369,9 +333,9 @@ public sealed class GpuEngine : IDisposable
         Action<GpuRenderSample>? report = null, int workMultiplier = 1)
     {
         if (UsedSoftwareRenderer)
-            throw new InvalidOperationException("WARP — программный рендер на CPU. GPU-нагрузка доступна только на аппаратном адаптере.");
+            throw new InvalidOperationException(LocalizationManager.Get(LocalizationKeys.GpuErrorWarpNotGpu));
         GpuSceneInfo scene = Scenes.FirstOrDefault(s => s.Name.Equals(sceneName, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ArgumentException("Неизвестная сцена.", nameof(sceneName));
+            ?? throw new ArgumentException(LocalizationManager.Get(LocalizationKeys.GpuErrorUnknownScene), nameof(sceneName));
         (int width, int height) = ResolutionFor(preset);
         EnsureSize(width, height);
         float quality = QualityFor(preset);
@@ -563,7 +527,7 @@ public sealed class GpuEngine : IDisposable
                 double fps = elapsed > 0 ? frames / elapsed : 0;
                 progress?.Report(new GpuTestProgress(
                     scene.Title, 0, 1, Math.Clamp(elapsed / duration.TotalSeconds, 0, 1),
-                    fps, "FPS", 0, $"кадров {frames}, {fps:0.0} FPS, {width}×{height}"));
+                    fps, "FPS", 0, LocalizationManager.Format(LocalizationKeys.GpuProgressFrames, null, frames, fps, width, height)));
             }
         }
 
@@ -576,12 +540,18 @@ public sealed class GpuEngine : IDisposable
 
         int score = (int)Math.Round(averageFps * 100);
         string verdict = averageFps > 0
-            ? $"сцена пройдена: {averageFps:0.0} FPS в среднем, минимум {minimumFps:0.0}"
-            : "сцена не выдала кадров";
+            ? LocalizationManager.Format(LocalizationKeys.GpuResultScenePassed, null, averageFps, minimumFps)
+            : LocalizationManager.Get(LocalizationKeys.GpuResultNoFrames);
 
         return new GpuTestResult(
-            $"{scene.Title} · {preset}",
-            scene.Name,
+            LocalizationManager.Format(LocalizationKeys.GpuResultSceneTitle, null, scene.Title, LocalizationManager.Get(preset switch
+            {
+                GpuPreset.Low => LocalizationKeys.GpuBenchPresetLow,
+                GpuPreset.Medium => LocalizationKeys.GpuBenchPresetMedium,
+                GpuPreset.High => LocalizationKeys.GpuBenchPresetHigh,
+                _ => LocalizationKeys.GpuBenchPresetExtreme,
+            })),
+            scene.Title,
             preset,
             score,
             averageFps,
@@ -594,7 +564,7 @@ public sealed class GpuEngine : IDisposable
             stopwatch.Elapsed,
             0,
             verdict,
-            $"проходов на кадр: {passes}, качество {quality:0.00}, без вертикальной синхронизации");
+            LocalizationManager.Format(LocalizationKeys.GpuResultTestDetails, null, passes, quality));
     }
 
     /// <summary>Собственный GPU-бенчмарк: все сцены на выбранном пресете и сводный балл.</summary>
@@ -627,8 +597,8 @@ public sealed class GpuEngine : IDisposable
         stopwatch.Stop();
 
         if (results.Count == 0)
-            return new GpuTestResult("GPU-бенчмарк", "—", preset, 0, 0, 0, 0, 0, 0, 0, 0, stopwatch.Elapsed, 0,
-                "прогон отменён", string.Empty);
+            return new GpuTestResult(LocalizationManager.Get(LocalizationKeys.GpuResultBenchmarkTitleSimple), LocalizationManager.Get(LocalizationKeys.GpuResultNoScene), preset, 0, 0, 0, 0, 0, 0, 0, 0, stopwatch.Elapsed, 0,
+                LocalizationManager.Get(LocalizationKeys.GpuResultCancelled), string.Empty);
 
         // Сводный балл: среднее значение результатов сцен, нормированное приложением.
         double averageFps = results.Average(r => r.AverageFps);
@@ -637,11 +607,17 @@ public sealed class GpuEngine : IDisposable
         int score = (int)Math.Round(results.Average(r => r.Score));
         long frames = results.Sum(r => r.Frames);
 
-        var details = string.Join("; ", results.Select(r => $"{r.SceneName}: {r.AverageFps:0.0} FPS ({r.Score})"));
+        var details = string.Join("; ", results.Select(r => LocalizationManager.Format(LocalizationKeys.GpuResultSceneDetail, null, r.SceneName, r.AverageFps, r.Score)));
 
         return new GpuTestResult(
-            $"GPU-бенчмарк · {preset}",
-            "все сцены",
+            LocalizationManager.Format(LocalizationKeys.GpuResultBenchmarkTitle, null, LocalizationManager.Get(preset switch
+            {
+                GpuPreset.Low => LocalizationKeys.GpuBenchPresetLow,
+                GpuPreset.Medium => LocalizationKeys.GpuBenchPresetMedium,
+                GpuPreset.High => LocalizationKeys.GpuBenchPresetHigh,
+                _ => LocalizationKeys.GpuBenchPresetExtreme,
+            })),
+            LocalizationManager.Get(LocalizationKeys.GpuResultAllScenes),
             preset,
             score,
             averageFps,
@@ -653,7 +629,7 @@ public sealed class GpuEngine : IDisposable
             results[0].Height,
             stopwatch.Elapsed,
             0,
-            $"итоговый балл {score} по {results.Count} сценам",
+            LocalizationManager.Format(LocalizationKeys.GpuResultSummary, null, score, results.Count),
             details);
     }
 
@@ -691,8 +667,8 @@ public sealed class GpuEngine : IDisposable
             if (hash != referenceHash) errors++;
 
             progress?.Report(new GpuTestProgress(
-                "Проверка стабильности", i + 1, checks, (i + 1) * 100.0 / checks, errors, "ошибок", errors,
-                $"проверок {i + 1}, расхождений {errors}"));
+                LocalizationManager.Get(LocalizationKeys.GpuProgressStability), i + 1, checks, (i + 1) * 100.0 / checks, errors, LocalizationManager.Get(LocalizationKeys.GpuProgressErrorsUnit), errors,
+                LocalizationManager.Format(LocalizationKeys.GpuProgressArtifactStatus, null, i + 1, errors)));
         }
 
         return errors;
@@ -770,7 +746,7 @@ public sealed class GpuEngine : IDisposable
             if (result.Code == 0) return; // S_OK; S_FALSE is pending, not success.
             result.CheckError();
             if (timeout.Elapsed > TimeSpan.FromSeconds(15))
-                throw new TimeoutException("GPU не завершил команды за 15 секунд (возможен сбой драйвера).");
+                throw new TimeoutException(LocalizationManager.Get(LocalizationKeys.GpuErrorTimeout));
             // Brief polling keeps the UI free; the already-submitted batch keeps the GPU busy.
             Thread.Sleep(1);
         }

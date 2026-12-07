@@ -7,7 +7,9 @@ namespace PcMonitor.Core;
 /// <summary>Запись показаний датчиков в CSV.</summary>
 public sealed class CsvWriter : IDisposable
 {
+    private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(30);
     private readonly StreamWriter _writer;
+    private DateTime _lastFlush = DateTime.UtcNow;
     private bool _headerWritten;
 
     public CsvWriter(string path)
@@ -45,7 +47,11 @@ public sealed class CsvWriter : IDisposable
             _writer.WriteLine();
         }
 
-        _writer.Flush();
+        if (DateTime.UtcNow - _lastFlush >= FlushInterval)
+        {
+            _writer.Flush();
+            _lastFlush = DateTime.UtcNow;
+        }
     }
 
     /// <summary>Экспорт текущего состояния таблицы (по одной строке на датчик).</summary>

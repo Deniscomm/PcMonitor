@@ -328,16 +328,15 @@ internal sealed class WorkerView
         get
         {
             long now = Stopwatch.GetTimestamp();
-            if (_stage.Aborted || _stage.Token.IsCancellationRequested) return true;
+            bool aborted = _stage.Aborted;
+            bool cancellationRequested = _stage.Token.IsCancellationRequested;
+            long? deadline = _stage.Deadline;
             if (now - _lastStopCheck < ThreadContextTuning.StopCheckTicks &&
-                (!_stage.Deadline.HasValue || now < _stage.Deadline.Value))
+                !aborted && !cancellationRequested && (!deadline.HasValue || now < deadline.Value))
                 return false;
 
             _lastStopCheck = now;
-            if (_stage.Deadline.HasValue && now >= _stage.Deadline.Value)
-                return true;
-
-            return _stage.Token.IsCancellationRequested;
+            return !StressRunPolicy.ShouldContinueAt(aborted, cancellationRequested, now, deadline);
         }
     }
 
@@ -530,17 +529,13 @@ internal sealed class StressStageContext
     internal void Abort() => Volatile.Write(ref _aborted, 1);
 
     /// <summary>Проверяет, что текущее время не превысило дедлайн этапа.</summary>
-    internal bool TimeLeft() => !Aborted && !Token.IsCancellationRequested &&
-        (!Deadline.HasValue || Stopwatch.GetTimestamp() < Deadline.Value);
+    internal bool TimeLeft() => StressRunPolicy.ShouldContinueAt(
+        Aborted, Token.IsCancellationRequested, Stopwatch.GetTimestamp(), Deadline);
 
     /// <summary>Есть ли ещё время на очередную итерацию длительностью <paramref name="lastIteration"/>.</summary>
-    internal bool HasTimeFor(TimeSpan lastIteration)
-    {
-        if (Aborted || Token.IsCancellationRequested) return false;
-        if (!Deadline.HasValue) return true;
-        long estimate = Math.Max((long)(lastIteration.TotalSeconds * Stopwatch.Frequency), Stopwatch.Frequency / 2000);
-        return Stopwatch.GetTimestamp() + estimate < Deadline.Value;
-    }
+    internal bool HasTimeFor(TimeSpan lastIteration) => StressRunPolicy.HasTimeFor(
+        Aborted, Token.IsCancellationRequested, Stopwatch.GetTimestamp(), Deadline,
+        lastIteration, Stopwatch.Frequency);
 
     /// <summary>Учитывает обработанный объём и число операций (публикуется рабочим потоком).</summary>
     internal void Add(double bytes, double operations)

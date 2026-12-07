@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using PcMonitor.Controls;
 using PcMonitor.Core.Gpu;
+using PcMonitor.Core.Testing;
 
 namespace PcMonitor.Core;
 
@@ -24,18 +25,7 @@ internal static class GpuBenchmarkCli
 
         if (args.Any(a => a is "--help" or "-h" or "/?"))
         {
-            Console.WriteLine(
-                """
-                Бенчмарк GPU — Мониторинг ПК.
-
-                  PcMonitor.exe --gpu-bench                 30 секунд нагрузки, нагрузка 5/5
-                  PcMonitor.exe --gpu-bench --seconds 60    длительность в секундах
-                  PcMonitor.exe --gpu-bench --load 3        уровень нагрузки 1..5
-                  PcMonitor.exe --gpu-bench --out report.txt
-
-                Во время прогона измеряется частота кадров, температура, мощность и частоты GPU,
-                а кадр сравнивается с эталонным для поиска артефактов.
-                """);
+            Console.WriteLine(LocalizationManager.Get(LocalizationKeys.GpuBenchHelp));
             return 0;
         }
 
@@ -44,7 +34,7 @@ internal static class GpuBenchmarkCli
         string outPath = GetValue(args, "--out")
                          ?? Path.Combine(AppSettings.ReportsDirectory, "gpu-benchmark.txt");
 
-        Console.WriteLine($"Бенчмарк GPU: {seconds} с, уровень нагрузки {load}/5. Идёт прогон…");
+        Console.WriteLine(LocalizationManager.Format(LocalizationKeys.GpuBenchStart, null, seconds, load));
 
         var settings = new AppSettings();
         using var service = new MonitorService { Interval = TimeSpan.FromSeconds(1) };
@@ -77,7 +67,7 @@ internal static class GpuBenchmarkCli
         var surface = new GpuStressSurface { LoadLevel = load };
         var window = new Window
         {
-            Title = "Бенчмарк GPU — Мониторинг ПК",
+            Title = LocalizationManager.Get(LocalizationKeys.GpuBenchWindowTitle),
             Width = 1100,
             Height = 720,
             WindowStartupLocation = WindowStartupLocation.CenterScreen,
@@ -101,7 +91,8 @@ internal static class GpuBenchmarkCli
             if (DateTime.UtcNow < deadline) return;
 
             timer.Stop();
-            if (golden is not null) artifacts = CompareFrames(golden, surface.CaptureDeterministicFrame());
+            if (golden is not null)
+                artifacts = RustBenchmarkPolicyBridge.CountDifferentRgbaPixels(golden, surface.CaptureDeterministicFrame());
             window.Close();
             app.Shutdown();
         };
@@ -113,23 +104,27 @@ internal static class GpuBenchmarkCli
         double average = samples.Count > 0 ? samples.Average() : 0;
         double minimum = samples.Count > 0 ? samples.Min() : 0;
         double maximum = samples.Count > 0 ? samples.Max() : 0;
-        int score = (int)Math.Round(average * 100);
-        string verdict = artifacts == 0 ? "сбоев не обнаружено" : $"обнаружены артефакты: {artifacts} пикселей";
+        int score = RustBenchmarkPolicyBridge.GpuFrameRateScore(average);
+        string verdict = artifacts == 0
+            ? LocalizationManager.Get(LocalizationKeys.GpuBenchNoArtifacts)
+            : LocalizationManager.Format(LocalizationKeys.GpuBenchArtifactCount, null, artifacts);
 
         var report = new StringBuilder();
-        report.AppendLine("Бенчмарк GPU — Мониторинг ПК");
+        report.AppendLine(LocalizationManager.Get(LocalizationKeys.GpuBenchTitle));
         report.AppendLine(new string('=', 70));
-        report.AppendLine($"Дата: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-        report.AppendLine($"Длительность: {seconds} с, уровень нагрузки {load}/12");
-        report.AppendLine($"Частота кадров: средняя {average:0.0} FPS, минимум {minimum:0.0}, максимум {maximum:0.0}");
-        report.AppendLine($"Балл: {score} (средняя частота кадров × 100; чем больше нагрузка, тем ниже FPS)");
-        report.AppendLine($"Температура GPU: максимум {maxTemperature:0.0} °C, средняя " +
-                          $"{(temperatureSamples > 0 ? temperatureSum / temperatureSamples : 0):0.0} °C");
-        report.AppendLine($"Мощность GPU: максимум {maxPower:0.0} Вт");
-        report.AppendLine($"Частота GPU: максимум {maxClock:0} МГц");
-        report.AppendLine($"Проверка кадров: {verdict}");
+        report.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchDate, null,
+            LocalizationManager.FormatDateTime(DateTime.Now)));
+        report.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchDuration, null, seconds, load));
+        report.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchFps, null, average, minimum, maximum));
+        report.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchScore, null, score));
+        double averageTemperature = temperatureSamples > 0 ? temperatureSum / temperatureSamples : 0;
+        report.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchTemperature, null,
+            maxTemperature, averageTemperature));
+        report.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchPower, null, maxPower));
+        report.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchClock, null, maxClock));
+        report.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchFrameCheck, null, verdict));
         report.AppendLine();
-        report.AppendLine("Первый график (10 секунд) и результаты прогонов сохраняются в историю приложения.");
+        report.AppendLine(LocalizationManager.Get(LocalizationKeys.GpuBenchHistory));
 
         string text = report.ToString();
         Console.WriteLine(text);
@@ -138,33 +133,15 @@ internal static class GpuBenchmarkCli
         {
             Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
             File.WriteAllText(outPath, text, new UTF8Encoding(false));
-            Console.WriteLine("Отчёт сохранён: " + outPath);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.GpuBenchReportSaved, null, outPath));
         }
         catch (Exception ex)
         {
-            Console.WriteLine("Не удалось сохранить отчёт: " + ex.Message);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.GpuBenchReportSaveFailed, null, ex.Message));
             return 3;
         }
 
         return 0;
-    }
-
-    private static long CompareFrames(byte[] reference, byte[] current, int tolerance = 12)
-    {
-        if (reference.Length != current.Length || reference.Length == 0) return 0;
-
-        long different = 0;
-        for (int i = 0; i < reference.Length; i += 4)
-        {
-            if (Math.Abs(reference[i] - current[i]) > tolerance ||
-                Math.Abs(reference[i + 1] - current[i + 1]) > tolerance ||
-                Math.Abs(reference[i + 2] - current[i + 2]) > tolerance)
-            {
-                different++;
-            }
-        }
-
-        return different;
     }
 
     private static int GetInt(string[] args, string name, int fallback)
@@ -190,18 +167,24 @@ internal static class GpuBenchmarkCli
         try
         {
             using var engine = new GpuEngine(0);
-            Console.WriteLine($"Адаптер: {engine.Adapter.Name} ({engine.Adapter.MemoryText})");
-            Console.WriteLine($"Устройство: {(engine.UsedSoftwareRenderer ? "ПРОГРАММНОЕ (WARP)" : "аппаратное")} — {engine.DeviceDiagnostics}");
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.GpuBenchAdapter, null, engine.Adapter.Name, engine.Adapter.MemoryText));
+            string renderer = LocalizationManager.Get(engine.UsedSoftwareRenderer
+                ? LocalizationKeys.GpuBenchRendererSoftware
+                : LocalizationKeys.GpuBenchRendererHardware);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.GpuBenchDevice, null,
+                $"{renderer} — {LocalizationManager.T(engine.DeviceDiagnostics)}"));
 
             var progress = new Progress<GpuTestProgress>(p =>
-                Console.WriteLine($"    {p.Stage}: {p.Percent:0} %, {p.Value:0.0} {p.ValueUnit} — {p.Status}"));
+                Console.WriteLine(LocalizationManager.Format(LocalizationKeys.GpuBenchProgress, null,
+                    LocalizationManager.T(p.Stage), p.Percent, p.Value,
+                    LocalizationManager.T(p.ValueUnit), LocalizationManager.T(p.Status))));
 
             // Сначала проверка стабильности на самой тяжёлой сцене.
-            Console.WriteLine("Проверка стабильности (поиск артефактов)…");
+            Console.WriteLine(LocalizationManager.Get(LocalizationKeys.GpuBenchStability));
             long errors = engine.RunArtifactCheck("raymarch", preset, checks: 6,
                 TimeSpan.FromSeconds(20), null, CancellationToken.None);
 
-            Console.WriteLine($"Бенчмарк: пресет {preset}, по {seconds} с на сцену…");
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.GpuBenchDirectStart, null, GetPresetLabel(preset), seconds));
             GpuTestResult summary = engine.RunBenchmark(preset, TimeSpan.FromSeconds(seconds), progress, CancellationToken.None);
 
             foreach (string scene in GpuEngine.Scenes.Select(s => s.Name))
@@ -210,35 +193,45 @@ internal static class GpuBenchmarkCli
                 results.Add(result);
             }
 
-            builder.AppendLine("GPU-бенчмарк Direct3D 11 (без вертикальной синхронизации) — Мониторинг ПК");
+            builder.AppendLine(LocalizationManager.Get(LocalizationKeys.GpuBenchDirectTitle));
             builder.AppendLine(new string('=', 90));
-            builder.AppendLine($"Дата: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-            builder.AppendLine($"Адаптер: {engine.Adapter.Name}, {engine.Adapter.MemoryText}");
-            builder.AppendLine($"Устройство: {(engine.UsedSoftwareRenderer ? "программное (WARP)" : "аппаратное")}");
-            builder.AppendLine($"Пресет: {preset}, длительность сцены {seconds} с");
-            builder.AppendLine($"Проверка стабильности: расхождений кадров {errors}");
+            builder.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchDate, null, LocalizationManager.FormatDateTime(DateTime.Now)));
+            builder.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchAdapter, null, engine.Adapter.Name, engine.Adapter.MemoryText));
+            builder.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchDevice, null,
+                LocalizationManager.Get(engine.UsedSoftwareRenderer
+                    ? LocalizationKeys.GpuBenchRendererSoftware
+                    : LocalizationKeys.GpuBenchRendererHardware)));
+            builder.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchPreset, null, GetPresetLabel(preset), seconds));
+            builder.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchStableResult, null, errors));
             builder.AppendLine();
-            builder.AppendLine($"{"Сцена",-34}{"Разрешение",14}{"Средний FPS",14}{"Минимум",12}{"Максимум",12}{"Балл",10}");
+            builder.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchSceneHeader, null,
+                LocalizationManager.Get(LocalizationKeys.GpuBenchScene),
+                LocalizationManager.Get(LocalizationKeys.GpuBenchResolution),
+                LocalizationManager.Get(LocalizationKeys.GpuBenchAverageFps),
+                LocalizationManager.Get(LocalizationKeys.GpuBenchHeaderMinimum),
+                LocalizationManager.Get(LocalizationKeys.GpuBenchHeaderMaximum),
+                LocalizationManager.Get(LocalizationKeys.GpuBenchHeaderScore)));
             builder.AppendLine(new string('-', 90));
 
             foreach (GpuTestResult result in results)
             {
-                builder.AppendLine($"{result.TestName,-34}{result.ResolutionText,14}{result.AverageFps,14:0.0}" +
+                builder.AppendLine($"{LocalizationManager.T(result.TestName),-34}{result.ResolutionText,14}{result.AverageFps,14:0.0}" +
                                    $"{result.MinimumFps,12:0.0}{result.MaximumFps,12:0.0}{result.Score,10}");
             }
 
             builder.AppendLine();
-            builder.AppendLine($"Итоговый балл (среднее по сценам): {summary.Score}");
-            builder.AppendLine($"Средний FPS: {summary.AverageFps:0.0}, минимум {summary.MinimumFps:0.0}, максимум {summary.MaximumFps:0.0}");
-            builder.AppendLine($"Кадров всего: {summary.Frames}, время прогона {summary.Duration:mm\\:ss}");
+            builder.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchFinalScore, null, summary.Score));
+            builder.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchSummaryFps, null, summary.AverageFps, summary.MinimumFps, summary.MaximumFps));
+            builder.AppendLine(LocalizationManager.Format(
+                LocalizationKeys.GpuBenchFrames, null, summary.Frames, summary.Duration));
             builder.AppendLine();
-            builder.AppendLine("Примечание: сцены рисуются в offscreen-текстуры, поэтому 60 FPS — не предел,");
-            builder.AppendLine("и результат не зависит от герцовки монитора.");
+            builder.AppendLine(LocalizationManager.Get(LocalizationKeys.GpuBenchNote1));
+            builder.AppendLine(LocalizationManager.Get(LocalizationKeys.GpuBenchNote2));
         }
         catch (Exception ex)
         {
-            Console.WriteLine("Ошибка Direct3D: " + ex.Message);
-            builder.AppendLine("Ошибка Direct3D: " + ex.Message);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.GpuBenchD3DError, null, ex.Message));
+            builder.AppendLine(LocalizationManager.Format(LocalizationKeys.GpuBenchD3DError, null, ex.Message));
             return 3;
         }
 
@@ -250,15 +243,23 @@ internal static class GpuBenchmarkCli
         {
             Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
             File.WriteAllText(outPath, text, new UTF8Encoding(false));
-            Console.WriteLine("Отчёт сохранён: " + outPath);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.GpuBenchReportSaved, null, outPath));
         }
         catch (Exception ex)
         {
-            Console.WriteLine("Не удалось сохранить отчёт: " + ex.Message);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.GpuBenchReportSaveFailed, null, ex.Message));
         }
 
         return 0;
     }
+
+    private static string GetPresetLabel(GpuPreset preset) => LocalizationManager.Get(preset switch
+    {
+        GpuPreset.Low => LocalizationKeys.GpuBenchPresetLow,
+        GpuPreset.Medium => LocalizationKeys.GpuBenchPresetMedium,
+        GpuPreset.High => LocalizationKeys.GpuBenchPresetHigh,
+        _ => LocalizationKeys.GpuBenchPresetExtreme,
+    });
 
     private static GpuPreset ParsePreset(string? value) => value?.ToLowerInvariant() switch
     {

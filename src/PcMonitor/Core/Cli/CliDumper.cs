@@ -24,7 +24,7 @@ internal static class CliDumper
             AppSettings.ReportsDirectory,
             json ? "last-dump.json" : "last-dump.txt");
 
-        Console.WriteLine("Опрос датчиков…");
+        Console.WriteLine(LocalizationManager.Get(LocalizationKeys.DumpPolling));
         IReadOnlyList<SensorReading> readings = Array.Empty<SensorReading>();
         string? error = null;
 
@@ -41,7 +41,7 @@ internal static class CliDumper
 
         if (error is not null)
         {
-            Console.WriteLine("Ошибка: " + error);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.DumpError, null, error));
             return 2;
         }
 
@@ -52,47 +52,34 @@ internal static class CliDumper
             File.WriteAllText(outPath, content, new UTF8Encoding(false));
             Console.WriteLine(content);
             Console.WriteLine();
-            Console.WriteLine("Отчёт сохранён: " + outPath);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.DumpSaved, null, outPath));
             return 0;
         }
         catch (Exception ex)
         {
-            Console.WriteLine("Не удалось сохранить отчёт: " + ex.Message);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.DumpSaveFailed, null, ex.Message));
             return 3;
         }
     }
 
     private static void PrintHelp()
     {
-        Console.WriteLine(
-            """
-            Мониторинг ПК — режим командной строки.
-
-            Использование:
-              PcMonitor.exe                 запустить окно мониторинга
-              PcMonitor.exe --dump          отчёт по всем датчикам в консоль и в файл
-              PcMonitor.exe --dump --json   то же в формате JSON
-              PcMonitor.exe --dump --seconds 5   сколько секунд собирать минимум/максимум
-              PcMonitor.exe --dump --out C:\path\report.txt
-
-            Датчики температуры и напряжений читаются через kernel-драйвер,
-            поэтому приложение запрашивает права администратора.
-            """);
+        Console.WriteLine(LocalizationManager.Get(LocalizationKeys.DumpHelp));
     }
 
     private static string BuildText(IReadOnlyList<SensorReading> readings, bool elevated)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Мониторинг ПК — отчёт по датчикам");
+        sb.AppendLine(LocalizationManager.Get(LocalizationKeys.DumpTitle));
         sb.AppendLine(new string('=', 110));
-        sb.AppendLine($"Время: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-        sb.AppendLine($"Права администратора: {(elevated ? "да" : "НЕТ — часть датчиков недоступна")}");
+        sb.AppendLine(LocalizationManager.Format(LocalizationKeys.DumpDate, null, LocalizationManager.FormatDateTime(DateTime.Now)));
+        sb.AppendLine(LocalizationManager.Format(LocalizationKeys.DumpAdmin, null, LocalizationManager.Get(elevated ? LocalizationKeys.ReportAdminYes : LocalizationKeys.DumpAdminLimited)));
 
         int withValue = readings.Count(r => r.Value.HasValue);
         var hardware = readings.Select(r => r.Hardware).Distinct().Count();
-        sb.AppendLine($"Устройств: {hardware}   Датчиков: {readings.Count}   С данными: {withValue}");
+        sb.AppendLine(LocalizationManager.Format(LocalizationKeys.DumpCounts, null, hardware, readings.Count, withValue));
         sb.AppendLine();
-        sb.AppendLine($"{"Тип",-16}{"Датчик",-42}{"Значение",16}{"Мин",10}{"Макс",10}");
+        sb.AppendLine(LocalizationManager.Format(LocalizationKeys.DumpHeader, null, LocalizationManager.Get(LocalizationKeys.DumpHeaderType), LocalizationManager.Get(LocalizationKeys.DumpHeaderSensor), LocalizationManager.Get(LocalizationKeys.DumpHeaderValue), LocalizationManager.Get(LocalizationKeys.DumpHeaderMinimum), LocalizationManager.Get(LocalizationKeys.DumpHeaderMaximum)));
         sb.AppendLine(new string('-', 110));
 
         foreach (var group in readings.GroupBy(r => r.Hardware))
@@ -110,7 +97,7 @@ internal static class CliDumper
             sb.AppendLine();
         }
 
-        sb.AppendLine("Итого по типам:");
+        sb.AppendLine(LocalizationManager.Get(LocalizationKeys.DumpTotals));
         foreach (var group in readings.GroupBy(r => r.SensorType).OrderBy(g => SensorCatalog.TypeOrder(g.Key)))
             sb.AppendLine($"  {SensorCatalog.TypeName(group.Key),-18}{group.Count(),5}");
 

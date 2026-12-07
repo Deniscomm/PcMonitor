@@ -13,7 +13,7 @@ public sealed record StorageVolume(
 {
     public string Display => Letter + (Label.Length > 0 ? $" ({Label})" : string.Empty);
 
-    public double UsedPercent => SizeGb > 0 ? (SizeGb - FreeGb) / SizeGb * 100 : 0;
+    public double UsedPercent => RustStoragePolicyBridge.UsedPercent(SizeGb, FreeGb);
 }
 
 /// <summary>Физический накопитель со своими томами.</summary>
@@ -33,21 +33,7 @@ public sealed record StorageDisk(
         ? "serial:" + SerialNumber.Trim()
         : $"disk:{Index}:{Model.Trim()}";
 
-    public StorageDeviceKind DetectedKind
-    {
-        get
-        {
-            if (BusType.Contains("NVMe", StringComparison.OrdinalIgnoreCase)) return StorageDeviceKind.Nvme;
-            if (BusType.Contains("USB", StringComparison.OrdinalIgnoreCase)) return StorageDeviceKind.Other;
-            if (BusType.Contains("SATA", StringComparison.OrdinalIgnoreCase) ||
-                BusType.Contains("ATA", StringComparison.OrdinalIgnoreCase))
-            {
-                if (Model.Contains("SSD", StringComparison.OrdinalIgnoreCase)) return StorageDeviceKind.Sata;
-                return StorageDeviceKind.Hdd;
-            }
-            return StorageDeviceKind.Other;
-        }
-    }
+    public StorageDeviceKind DetectedKind => RustStoragePolicyBridge.DetectKind(BusType, Model);
 
     public StorageDeviceKind KindFor(IReadOnlyDictionary<string, string> overrides)
     {

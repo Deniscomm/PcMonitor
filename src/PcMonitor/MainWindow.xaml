@@ -16,6 +16,13 @@
                         <ToggleButton x:Name="PauseButton" Style="{StaticResource PillToggle}" Foreground="{DynamicResource TextBrush}" Content="Пауза" Click="Pause_Click"/>
                         <Button Foreground="{DynamicResource TextBrush}" Content="Экспорт" Click="Export_Click" ToolTip="Экспортировать показания в CSV"/>
                         <ToggleButton x:Name="OsdButton" Style="{StaticResource PillToggle}" Foreground="{DynamicResource TextBrush}" Content="OSD" Click="ToggleOsd_Click" ToolTip="Экранный оверлей (Ctrl+Alt+O)"/>
+                        <Grid>
+                            <Button x:Name="UpdatesButton" Foreground="{DynamicResource TextBrush}" Content="Обновления" Click="OpenUpdates_Click" />
+                            <Ellipse x:Name="UpdatesIndicator" Width="9" Height="9"
+                                     HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,2,0"
+                                     Fill="{DynamicResource BadBrush}" Stroke="{DynamicResource ChromeBg}"
+                                     StrokeThickness="1" Panel.ZIndex="1" IsHitTestVisible="False" />
+                        </Grid>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Margin="0,0,18,0">

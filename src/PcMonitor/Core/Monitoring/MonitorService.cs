@@ -14,9 +14,11 @@ public sealed partial class MonitorService : IDisposable
     private readonly object _sync = new();
     private CancellationTokenSource? _cts;
     private Thread? _thread;
+    private bool _stopping;
     private volatile bool _paused;
     private int _rustBridgeWarningReported;
     private int _firstFullSnapshotLogged;
+    private readonly HashSet<string> _reportedSensorReadFailures = new(StringComparer.Ordinal);
 
     /// <summary>Управляемые вентиляторы: идентификатор датчика — интерфейс управления.</summary>
     private readonly Dictionary<string, (IControl Control, string Hardware, string Name)> _controls = new(StringComparer.Ordinal);
@@ -32,7 +34,7 @@ public sealed partial class MonitorService : IDisposable
             {
                 if (sensor.Control is null) continue;
                 string id = sensor.Identifier.ToString();
-                _controls[id] = (sensor.Control, hardware.Name, string.IsNullOrWhiteSpace(sensor.Name) ? "Вентилятор" : sensor.Name);
+                _controls[id] = (sensor.Control, hardware.Name, string.IsNullOrWhiteSpace(sensor.Name) ? LocalizationManager.Get(LocalizationKeys.MonitorUnknownFan) : sensor.Name);
             }
         }
     }
@@ -65,20 +67,20 @@ public sealed partial class MonitorService : IDisposable
         lock (_controlSync)
         {
             if (!_controls.TryGetValue(id, out (IControl Control, string Hardware, string Name) entry))
-                return "Вентилятор недоступен: датчик не найден. Запустите приложение с правами администратора.";
+                return LocalizationManager.Get(LocalizationKeys.FanUnavailableAdmin);
 
             try
             {
-                if (!float.IsFinite(percent)) return "Недопустимое значение PWM.";
+                if (!float.IsFinite(percent)) return LocalizationManager.Get(LocalizationKeys.FanInvalidPwm);
                 _fanProfiles.Remove(id);
                 _fanStates.Remove(id);
                 float applied = Math.Clamp(percent, 0f, 100f);
                 entry.Control.SetSoftware(applied);
-                return $"{entry.Name}: задано {applied:0} % (режим {entry.Control.ControlMode})";
+                return LocalizationManager.Format(LocalizationKeys.FanSetSuccess, null, entry.Name, applied, LocalizationManager.Get(LocalizationKeys.FansModeManual));
             }
             catch (Exception ex)
             {
-                return $"Не удалось задать обороты для {entry.Name}: {ex.Message}";
+                return LocalizationManager.Format(LocalizationKeys.FanSetFailed, null, entry.Name, ex.Message);
             }
         }
     }
@@ -89,18 +91,18 @@ public sealed partial class MonitorService : IDisposable
         lock (_controlSync)
         {
             if (!_controls.TryGetValue(id, out (IControl Control, string Hardware, string Name) entry))
-                return "Вентилятор недоступен: датчик не найден.";
+                return LocalizationManager.Get(LocalizationKeys.FanUnavailable);
 
             try
             {
                 _fanProfiles.Remove(id);
                 _fanStates.Remove(id);
                 entry.Control.SetDefault();
-                return $"{entry.Name}: возвращён автоматический режим";
+                return LocalizationManager.Format(LocalizationKeys.FanRestoreSuccess, null, entry.Name);
             }
             catch (Exception ex)
             {
-                return $"Не удалось вернуть авторежим для {entry.Name}: {ex.Message}";
+                return LocalizationManager.Format(LocalizationKeys.FanRestoreFailed, null, entry.Name, ex.Message);
             }
         }
     }
@@ -124,14 +126,14 @@ public sealed partial class MonitorService : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    errors.Add($"{entry.Name}: {ex.Message}");
+                    errors.Add(LocalizationManager.Format(LocalizationKeys.FanSetFailed, null, entry.Name, ex.Message));
                 }
             }
         }
 
         return errors.Count == 0
-            ? $"Автоматический режим возвращён: вентиляторов {count}"
-            : $"Возвращено {count}, ошибок {errors.Count}: {string.Join("; ", errors)}";
+            ? LocalizationManager.Format(LocalizationKeys.FanRestoreAllSuccess, null, count)
+            : LocalizationManager.Format(LocalizationKeys.FanRestoreAllPartial, null, count, errors.Count, string.Join("; ", errors));
     }
 
     /// <summary>Интервал опроса.</summary>
@@ -157,11 +159,20 @@ public sealed partial class MonitorService : IDisposable
     /// <summary>Ошибка инициализации или опроса.</summary>
     public event Action<string>? Failed;
 
+    public event Action<string, string>? FailedLocalized;
+
+    /// <summary>Предупреждение необязательного источника данных.</summary>
+    public event Action<string>? Warning;
+
+    /// <summary>Ошибка чтения конкретного датчика: устройство, датчик, причина.</summary>
+    public event Action<string, string, string>? SensorReadFailed;
+
     public void Start()
     {
         lock (_sync)
         {
-            if (IsRunning) return;
+            if (_stopping || IsRunning) return;
+            _cts?.Dispose();
             _cts = new CancellationTokenSource();
             _thread = new Thread(() => Loop(_cts.Token))
             {
@@ -177,25 +188,84 @@ public sealed partial class MonitorService : IDisposable
     public void Stop()
     {
         Thread? thread;
+        CancellationTokenSource? cts;
         lock (_sync)
         {
-            _cts?.Cancel();
+            if (_stopping) return;
+            _stopping = true;
+            cts = _cts;
+            cts?.Cancel();
             thread = _thread;
-            _thread = null;
         }
 
-        if (thread is { IsAlive: true } && thread != Thread.CurrentThread)
-            thread.Join(TimeSpan.FromSeconds(3));
+        if (thread == Thread.CurrentThread ||
+            (thread is { IsAlive: true } && !thread.Join(TimeSpan.FromSeconds(3))))
+        {
+            if (thread is not null)
+            {
+                _ = Task.Run(() =>
+                {
+                    thread.Join();
+                    CompleteStop(thread, cts);
+                });
+                return;
+            }
+        }
 
-        RustMonitorBridge.Stop();
-        _fanWatchdog?.Dispose();
-        _fanWatchdog = null;
-        RestoreAllFans();
-        _cts?.Dispose();
-        _cts = null;
+        CompleteStop(thread, cts);
+    }
+
+    private void CompleteStop(Thread? thread, CancellationTokenSource? cts)
+    {
+        try
+        {
+            RustMonitorBridge.Stop();
+            _fanWatchdog?.Dispose();
+            _fanWatchdog = null;
+            RestoreAllFans();
+        }
+        finally
+        {
+            lock (_sync)
+            {
+                if (ReferenceEquals(_thread, thread)) _thread = null;
+                if (ReferenceEquals(_cts, cts))
+                {
+                    _cts?.Dispose();
+                    _cts = null;
+                }
+                _stopping = false;
+            }
+        }
     }
 
     private void Loop(CancellationToken token)
+    {
+        try
+        {
+            RunLoop(token);
+        }
+        finally
+        {
+            OnLoopExited();
+        }
+    }
+
+    private void OnLoopExited()
+    {
+        Thread thread = Thread.CurrentThread;
+        CancellationTokenSource? cts;
+        lock (_sync)
+        {
+            if (!ReferenceEquals(_thread, thread) || _stopping) return;
+            _stopping = true;
+            cts = _cts;
+        }
+
+        CompleteStop(thread, cts);
+    }
+
+    private void RunLoop(CancellationToken token)
     {
         StartupDiagnostics.Mark("monitor.loop.begin");
         var computer = new Computer
@@ -239,7 +309,15 @@ public sealed partial class MonitorService : IDisposable
         }
         catch (Exception ex)
         {
-            Failed?.Invoke("Не удалось инициализировать датчики: " + ex.Message);
+            try
+            {
+                computer.Close();
+            }
+            catch
+            {
+                // Освобождаем ресурсы backend, который мог открыться частично.
+            }
+            ReportFailure(LocalizationKeys.SensorInitializationFailed, ex.Message);
             return;
         }
 
@@ -250,6 +328,7 @@ public sealed partial class MonitorService : IDisposable
         catch (Exception ex)
         {
             Failed?.Invoke(ex.Message);
+            FailedLocalized?.Invoke(ex.Message, ex.Message);
         }
 
         bool extendedOpened = true;
@@ -289,7 +368,7 @@ public sealed partial class MonitorService : IDisposable
             }
             catch (Exception ex)
             {
-                Failed?.Invoke("Ошибка чтения датчиков: " + ex.Message);
+                ReportFailure(LocalizationKeys.SensorReadFailed, ex.Message);
                 break;
             }
 
@@ -347,7 +426,7 @@ public sealed partial class MonitorService : IDisposable
         list.AddRange(rustReadings);
         if (rustError is not null && Interlocked.Exchange(ref _rustBridgeWarningReported, 1) == 0)
         {
-            try { Failed?.Invoke("Источник Rust недоступен: " + rustError); }
+            try { Warning?.Invoke(rustError); }
             catch { /* Диагностический подписчик не должен останавливать сбор данных. */ }
         }
 
@@ -356,10 +435,10 @@ public sealed partial class MonitorService : IDisposable
         return list;
     }
 
-    private static void CollectHardware(IHardware hardware, List<SensorReading> list, string? parentName,
+    private void CollectHardware(IHardware hardware, List<SensorReading> list, string? parentName,
         List<(IHardware Hardware, ISensor Sensor)>? controls)
     {
-        string hardwareName = string.IsNullOrWhiteSpace(hardware.Name) ? "Неизвестное устройство" : hardware.Name;
+        string hardwareName = string.IsNullOrWhiteSpace(hardware.Name) ? LocalizationManager.Get(LocalizationKeys.MonitorUnknownDevice) : hardware.Name;
         string fullName = parentName is null ? hardwareName : parentName + " · " + hardwareName;
         string group = SensorCatalog.HardwareGroupName(hardware.HardwareType);
 
@@ -374,30 +453,69 @@ public sealed partial class MonitorService : IDisposable
 
         foreach (ISensor sensor in hardware.Sensors)
         {
-            float? value = sensor.Value;
-            if (value.HasValue && (float.IsNaN(value.Value) || float.IsInfinity(value.Value)))
-                value = null;
-
-            // Датчики с управлением (вентиляторы платы) запоминаем отдельно.
-            if (sensor.Control is not null) controls?.Add((hardware, sensor));
-
-            list.Add(new SensorReading
+            string sensorName = "Unknown sensor";
+            string sensorId = $"{hardwareName}/{sensorName}";
+            try
             {
-                Id = sensor.Identifier.ToString(),
-                Hardware = fullName,
-                OwnName = hardwareName,
-                HardwareGroup = group,
-                HardwareType = hardware.HardwareType,
-                SensorType = sensor.SensorType,
-                SensorName = string.IsNullOrWhiteSpace(sensor.Name) ? sensor.SensorType.ToString() : sensor.Name,
-                Value = value,
-                Min = sensor.Min ?? 0,
-                Max = sensor.Max ?? 0,
-            });
+                sensorName = string.IsNullOrWhiteSpace(sensor.Name) ? sensor.SensorType.ToString() : sensor.Name;
+                sensorId = sensor.Identifier.ToString();
+                float? value = sensor.Value;
+                if (value.HasValue && (float.IsNaN(value.Value) || float.IsInfinity(value.Value)))
+                    value = null;
+
+                if (sensor.Control is not null) controls?.Add((hardware, sensor));
+
+                list.Add(new SensorReading
+                {
+                    Id = sensorId,
+                    Hardware = fullName,
+                    OwnName = hardwareName,
+                    HardwareGroup = group,
+                    HardwareType = hardware.HardwareType,
+                    SensorType = sensor.SensorType,
+                    SensorName = sensorName,
+                    Value = value,
+                    Min = sensor.Min ?? 0,
+                    Max = sensor.Max ?? 0,
+                });
+                _reportedSensorReadFailures.Remove(sensorId);
+            }
+            catch (Exception exception)
+            {
+                ReportSensorReadFailure(sensorId, hardwareName, sensorName, exception);
+            }
         }
 
         foreach (IHardware sub in hardware.SubHardware)
             CollectHardware(sub, list, fullName, controls);
+    }
+
+    private void ReportFailure(string key, string reason)
+    {
+        try
+        {
+            string english = LocalizationManager.Format(key, "en-US", reason);
+            string localized = LocalizationManager.Format(key, LocalizationManager.Language, reason);
+            Failed?.Invoke(localized);
+            FailedLocalized?.Invoke(english, localized);
+        }
+        catch
+        {
+            // Diagnostic listeners must not interrupt monitoring.
+        }
+    }
+
+    private void ReportSensorReadFailure(string sensorId, string hardware, string sensor, Exception exception)
+    {
+        if (!_reportedSensorReadFailures.Add(sensorId)) return;
+        try
+        {
+            SensorReadFailed?.Invoke(hardware, sensor, $"{exception.GetType().Name}: {exception.Message}");
+        }
+        catch
+        {
+            // Diagnostic listeners must not interrupt sensor collection.
+        }
     }
 
     public void Dispose() => Stop();

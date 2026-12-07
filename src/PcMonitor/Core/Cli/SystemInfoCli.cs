@@ -14,14 +14,7 @@ internal static class SystemInfoCli
 
         if (args.Any(a => a is "--help" or "-h" or "/?"))
         {
-            Console.WriteLine(
-                """
-                Сведения о железе — Мониторинг ПК.
-
-                  PcMonitor.exe --sysinfo                 все разделы в консоль
-                  PcMonitor.exe --sysinfo --out report.txt   сохранить отчёт
-                  PcMonitor.exe --sysinfo --section memory   только один раздел
-                """);
+            Console.WriteLine(LocalizationManager.Get(LocalizationKeys.SysInfoHelp));
             return 0;
         }
 
@@ -60,10 +53,9 @@ internal static class SystemInfoCli
 
         string? filter = GetValue(args, "--section");
         var builder = new StringBuilder();
-        builder.AppendLine("Сведения о компьютере — Мониторинг ПК");
+        builder.AppendLine(LocalizationManager.Get(LocalizationKeys.SysInfoTitle));
         builder.AppendLine(new string('=', 100));
-        builder.AppendLine($"Дата: {DateTime.Now:yyyy-MM-dd HH:mm:ss}   Датчиков: {context.Rows.Count}   " +
-                           $"Права администратора: {(service.IsElevated ? "да" : "нет")}");
+        builder.AppendLine(LocalizationManager.Format(LocalizationKeys.SysInfoHeader, null, LocalizationManager.FormatDateTime(DateTime.Now), context.Rows.Count, LocalizationManager.Get(service.IsElevated ? LocalizationKeys.ReportAdminYes : LocalizationKeys.ReportAdminNo)));
         builder.AppendLine();
 
         int shown = 0;
@@ -90,7 +82,7 @@ internal static class SystemInfoCli
 
         string text = builder.ToString();
         Console.WriteLine(text);
-        Console.WriteLine($"Разделов выведено: {shown}");
+        Console.WriteLine(LocalizationManager.Format(LocalizationKeys.SysInfoSections, null, shown));
 
         string? outPath = GetValue(args, "--out");
         if (outPath is not null)
@@ -100,11 +92,11 @@ internal static class SystemInfoCli
                 string full = Path.GetFullPath(outPath);
                 Directory.CreateDirectory(Path.GetDirectoryName(full)!);
                 File.WriteAllText(full, text, new UTF8Encoding(false));
-                Console.WriteLine("Отчёт сохранён: " + full);
+                Console.WriteLine(LocalizationManager.Format(LocalizationKeys.SysInfoReportSaved, null, full));
             }
             catch (Exception ex)
             {
-                Console.WriteLine("Не удалось сохранить отчёт: " + ex.Message);
+                Console.WriteLine(LocalizationManager.Format(LocalizationKeys.SysInfoReportSaveFailed, null, ex.Message));
                 return 3;
             }
         }

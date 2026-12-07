@@ -1,0 +1,10 @@
+pub(crate) mod benchmark_policy;
+pub(crate) mod component_detection;
+pub(crate) mod diagnostic_log;
+pub(crate) mod diagnostics_policy;
+pub(crate) mod fan_policy;
+pub(crate) mod storage_policy;
+pub(crate) mod stress_policy;
+pub(crate) mod text;
+pub(crate) mod verdict_policy;
+pub(crate) mod version_acceptance;

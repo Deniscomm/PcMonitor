@@ -63,7 +63,13 @@ public sealed class AppSettings
 
     /// <summary>Показывать подсказку при первом сворачивании в трей.</summary>
     public bool TrayNotifications { get; set; } = true;
+    public bool MinimizeToTrayOnClose { get; set; }
+    public bool MinimizeToTrayOnMinimize { get; set; }
+    public bool StartInTray { get; set; }
     public bool LogToCsv { get; set; }
+    public int CsvSampleIntervalSeconds { get; set; } = 5;
+    public double LoadWarningThresholdPercent { get; set; } = 90;
+    public double LowDiskSpaceWarningGb { get; set; } = 1;
     public bool TopMost { get; set; }
     public bool AlarmSound { get; set; } = true;
 
@@ -392,6 +398,13 @@ public sealed class AppSettings
         if (!string.Equals(InterfaceMode, "Pro", StringComparison.OrdinalIgnoreCase)) InterfaceMode = "Easy";
         if (Language is not ("ru" or "en-US" or "en-GB" or "zh-CN")) Language = "en-US";
         if (Theme is not ("Dark" or "Gray" or "Light")) Theme = "Dark";
+        CsvSampleIntervalSeconds = Math.Clamp(CsvSampleIntervalSeconds, 1, 60);
+        LoadWarningThresholdPercent = double.IsFinite(LoadWarningThresholdPercent)
+            ? Math.Clamp(LoadWarningThresholdPercent, 50, 100)
+            : 90;
+        LowDiskSpaceWarningGb = double.IsFinite(LowDiskSpaceWarningGb)
+            ? Math.Clamp(LowDiskSpaceWarningGb, 0.1, 1024)
+            : 1;
         DiscordApplicationId ??= string.Empty;
 
         if (SensorOverrides is null) SensorOverrides = new Dictionary<string, SensorOverride>();

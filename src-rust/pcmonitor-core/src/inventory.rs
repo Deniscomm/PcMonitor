@@ -149,7 +149,7 @@ struct DiskCounter {
 }
 fn connect() -> Result<WMIConnection, String> {
     let com = COMLibrary::new().map_err(|e| format!("COM initialization failed: {e}"))?;
-    WMIConnection::new(com.into()).map_err(|e| format!("WMI connection to ROOT\\CIMV2 failed: {e}"))
+    WMIConnection::new(com).map_err(|e| format!("WMI connection to ROOT\\CIMV2 failed: {e}"))
 }
 
 fn query<T: for<'de> Deserialize<'de>>(

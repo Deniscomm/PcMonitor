@@ -13,6 +13,11 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        VersionHistory.Initialize();
+
+        if (args.Length > 0)
+            LocalizationManager.SetLanguage(AppSettings.Load().Language);
+
         if (args.Any(a => a is "--gpu-bench"))
             return GpuBenchmarkCli.Run(args);
 
@@ -39,6 +44,9 @@ public static class Program
 
         if (args.Any(a => a is "--dump" or "--json" or "--help" or "-h" or "/?"))
             return CliDumper.Run(args);
+
+        System.Windows.Forms.Application.SetHighDpiMode(
+            System.Windows.Forms.HighDpiMode.PerMonitorV2);
 
         var app = new App();
         app.InitializeComponent();

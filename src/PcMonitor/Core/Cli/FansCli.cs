@@ -20,15 +20,7 @@ internal static class FansCli
 
         if (args.Any(a => a is "--help" or "-h" or "/?"))
         {
-            Console.WriteLine(
-                """
-                Вентиляторы — Мониторинг ПК.
-
-                  PcMonitor.exe --fans                 показать управляемые вентиляторы
-                  PcMonitor.exe --fans --set 50        задать обороты всем, проценты
-                  PcMonitor.exe --fans --auto          вернуть автоматический режим всем
-                  PcMonitor.exe --fans --out file.txt  сохранить отчёт
-                """);
+            Console.WriteLine(LocalizationManager.Get(LocalizationKeys.FansHelp));
             return 0;
         }
 
@@ -47,7 +39,7 @@ internal static class FansCli
                 .Select(r => $"{r.SensorName} {r.Value:0}")
                 .ToList();
 
-            return speeds.Count == 0 ? "датчики оборотов не отдали значения" : string.Join(", ", speeds);
+            return speeds.Count == 0 ? LocalizationManager.Get(LocalizationKeys.FansNoReadings) : string.Join(", ", speeds);
         }
 
         // Контроллер платы отвечает не мгновенно: даём ему до минуты.
@@ -56,26 +48,26 @@ internal static class FansCli
             Thread.Sleep(500);
 
         IReadOnlyList<FanControlInfo> fans = service.FanControls();
-        Write($"Управляемых вентиляторов: {fans.Count}");
-        Write($"Права администратора: {(service.IsElevated ? "да" : "нет")}");
-        Write("Обороты до команды: " + FanSpeeds());
+        Write(LocalizationManager.Format(LocalizationKeys.FansCount, null, fans.Count));
+        Write(LocalizationManager.Format(LocalizationKeys.FansAdmin, null, LocalizationManager.Get(service.IsElevated ? LocalizationKeys.ReportAdminYes : LocalizationKeys.ReportAdminNo)));
+        Write(LocalizationManager.Format(LocalizationKeys.FansRpmBefore, null, FanSpeeds()));
         Write(new string('=', 100));
 
         foreach (FanControlInfo fan in fans)
         {
-            Write($"{fan.Display,-58} режим {fan.ModeText,-14} задано {fan.Value:0} %");
+            Write(LocalizationManager.Format(LocalizationKeys.FansEntry, null, fan.Display, fan.ModeText, fan.Value));
         }
 
         if (fans.Count == 0)
         {
-            Write("Контроллер не отдал управляемых каналов. Проверьте права администратора и драйвер PawnIO.");
+            Write(LocalizationManager.Get(LocalizationKeys.FansUnavailable));
         }
 
         string? set = Value(args, "--set");
         if (set is not null && float.TryParse(set, out float percent))
         {
             Write(string.Empty);
-            Write($"Задаём {percent:0} % всем каналам…");
+            Write(LocalizationManager.Format(LocalizationKeys.FansSet, null, percent));
             foreach (FanControlInfo fan in fans) Write("  " + service.SetFanPercent(fan.Id, percent));
 
             // Ждём минуту и смотрим, изменились ли обороты (пользователь просил проверять минуту).
@@ -87,20 +79,21 @@ internal static class FansCli
             {
                 Thread.Sleep(3000);
                 var now = service.FanControls();
-                Write($"  через {watch.Elapsed.TotalSeconds:0} с: обороты — {FanSpeeds()}");
+                Write("  " + LocalizationManager.Format(LocalizationKeys.FansRpmAfterDelay, null, watch.Elapsed.TotalSeconds, FanSpeeds()));
             }
 
             Write(string.Empty);
-            Write("Итог по каналам:");
+            Write(LocalizationManager.Get(LocalizationKeys.FansResults));
             foreach (FanControlInfo fan in service.FanControls())
             {
                 bool changed = before.TryGetValue(fan.Id, out float old) && Math.Abs(old - fan.Value) > 0.5;
-                Write($"  {fan.Display}: {fan.Value:0} % ({fan.ModeText})" +
-                      (changed ? $" — значение изменилось с {before[fan.Id]:0} %" : " — значение не изменилось"));
+                Write(changed
+                    ? LocalizationManager.Format(LocalizationKeys.FansChanged, null, fan.Display, fan.Value, fan.ModeText, before[fan.Id])
+                    : LocalizationManager.Format(LocalizationKeys.FansUnchanged, null, fan.Display, fan.Value, fan.ModeText));
             }
 
             Write(string.Empty);
-            Write("Обороты после команды: " + FanSpeeds());
+            Write(LocalizationManager.Format(LocalizationKeys.FansRpmAfter, null, FanSpeeds()));
         }
 
         if (args.Any(a => a is "--auto"))
@@ -117,11 +110,11 @@ internal static class FansCli
                 string full = Path.GetFullPath(outPath);
                 Directory.CreateDirectory(Path.GetDirectoryName(full)!);
                 File.WriteAllText(full, log.ToString(), new System.Text.UTF8Encoding(false));
-                Console.WriteLine("Отчёт сохранён: " + full);
+                Console.WriteLine(LocalizationManager.Format(LocalizationKeys.FansReportSaved, null, full));
             }
             catch (Exception ex)
             {
-                Console.WriteLine("Не удалось сохранить отчёт: " + ex.Message);
+                Console.WriteLine(LocalizationManager.Format(LocalizationKeys.FansReportSaveFailed, null, ex.Message));
             }
         }
 

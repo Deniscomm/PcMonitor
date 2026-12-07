@@ -28,6 +28,8 @@ public partial class MainWindow
         {
             try
             {
+                _service.Interval = _settings.Interval;
+                ApplicationLog.ObserveSettings(_settings);
                 UpdateDiscordPresence();
                 TopMostButton.IsChecked = _settings.TopMost;
                 Topmost = _settings.TopMost;
@@ -86,6 +88,7 @@ public partial class MainWindow
             _discordPresence = null;
             UpdateDiscordPresence();
             ApplyLanguage();
+            ApplicationLog.Information(LocalizationKeys.LogLanguageChanged);
             if (_loadedTabs.Contains(6)) SettingsPane.RestoreLanguageSelection(language);
         }
         private void HandleSettingsStatus(string message)
@@ -157,6 +160,7 @@ public partial class MainWindow
 
             _settings.LogToCsv = _logger is not null;
             _settings.Save();
+            ApplicationLog.ObserveSettings(_settings);
             UpdateStatus(DateTime.Now);
         }
         private void StartLogging()
@@ -168,10 +172,15 @@ public partial class MainWindow
                 string logDirectory = _settings.EnsureLogDirectory();
                 string path = Path.Combine(logDirectory, $"sensors-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
                 _logger = new CsvWriter(path);
+                _lastCsvSample = DateTime.MinValue;
+                _lastDiskSpaceCheck = DateTime.MinValue;
+                _diskSpaceWarningActive = null;
                 LogButton.IsChecked = true;
+                ApplicationLog.Information(LocalizationKeys.LogCsvStarted);
             }
             catch (Exception ex)
             {
+                ApplicationLog.Error(LocalizationKeys.LogCsvStartFailed, ex);
                 LogButton.IsChecked = false;
                 MessageBox.Show(this, LocalizationManager.Get(LocalizationKeys.StartCsvFailed) + ":\n" + ex.Message, LocalizationManager.Get(LocalizationKeys.AppTitle),
                     MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -179,9 +188,22 @@ public partial class MainWindow
         }
         private void StopLogging()
         {
-            _logger?.Dispose();
+            if (_logger is not null)
+            {
+                try
+                {
+                    _logger.Dispose();
+                    ApplicationLog.Information(LocalizationKeys.LogCsvStopped);
+                }
+                catch (Exception exception)
+                {
+                    ApplicationLog.Error(LocalizationKeys.LogCsvWriteFailed, exception);
+                }
+            }
+
             _logger = null;
             LogButton.IsChecked = false;
+            _diskSpaceWarningActive = null;
         }
         private void OpenLogs_Click(object sender, RoutedEventArgs e)
         {
@@ -210,6 +232,7 @@ public partial class MainWindow
                 if (exe is null) return;
 
                 Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Verb = "runas" });
+                _trayExitRequested = true;
                 Close();
             }
             catch (Exception ex)

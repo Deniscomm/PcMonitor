@@ -22,6 +22,8 @@ if errorlevel 1 exit /b 1
 if not exist "%TARGET%" mkdir "%TARGET%"
 copy /Y "%ROOT%\src-rust\pcmonitor-core\target\release\pcmonitor-native.exe" "%TARGET%\pcmonitor-native.exe" >nul
 if errorlevel 1 exit /b 1
+copy /Y "%ROOT%\src-rust\pcmonitor-core\target\release\pcmonitor_core.dll" "%TARGET%\pcmonitor_core.dll" >nul
+if errorlevel 1 exit /b 1
 
-echo [OK] Rust monitor sidecar built in %TARGET%\
+echo [OK] Rust monitor and stress policy built in %TARGET%\
 endlocal

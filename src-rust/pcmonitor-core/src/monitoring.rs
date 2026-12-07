@@ -210,6 +210,14 @@ pub fn is_threshold_sensor(kind: SensorType, name: &str) -> bool {
             .any(|marker| name.to_lowercase().contains(marker))
 }
 
+pub fn is_automatically_plausible(
+    is_temperature: bool,
+    value: f64,
+    maximum_temperature: f64,
+) -> bool {
+    !is_temperature || value < maximum_temperature
+}
+
 pub fn is_valid_measurement(value: Option<f64>, kind: SensorType, name: &str) -> bool {
     value.is_some_and(f64::is_finite) && !is_threshold_sensor(kind, name)
 }
@@ -350,6 +358,14 @@ mod tests {
             SensorType::Temperature,
             "Warning Temperature"
         ));
+    }
+
+    #[test]
+    fn automatic_plausibility_preserves_strict_temperature_boundary() {
+        assert!(is_automatically_plausible(true, 99.9, 100.0));
+        assert!(!is_automatically_plausible(true, 100.0, 100.0));
+        assert!(!is_automatically_plausible(true, f64::NAN, 100.0));
+        assert!(is_automatically_plausible(false, f64::NAN, 100.0));
     }
 
     #[test]

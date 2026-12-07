@@ -21,26 +21,16 @@ internal static class RgbCli
 
         if (args.Any(a => a is "--help" or "-h" or "/?"))
         {
-            Console.WriteLine(
-                """
-                Подсветка — Мониторинг ПК.
-
-                  PcMonitor.exe --rgb                  определить, чем можно управлять
-                  PcMonitor.exe --rgb --start          запустить сервер OpenRGB
-                  PcMonitor.exe --rgb --color FF0000   задать цвет всем устройствам (RRGGBB)
-                  PcMonitor.exe --rgb --off            погасить подсветку
-                  PcMonitor.exe --rgb --out file.txt   сохранить отчёт
-                """);
+            Console.WriteLine(LocalizationManager.Get(LocalizationKeys.RgbHelp));
             return 0;
         }
 
-        Write("Управление подсветкой — Мониторинг ПК");
+        Write(LocalizationManager.Get(LocalizationKeys.RgbTitle));
         Write(new string('=', 100));
 
         string? path = OpenRgbLauncher.Path;
-        Write($"OpenRGB: {(path is null ? "не найден" : path)}");
-        Write($"Сервер на порту {OpenRgbClient.DefaultPort}: " +
-              (OpenRgbClient.IsServerRunning() ? "работает" : "не запущен"));
+        Write(LocalizationManager.Format(LocalizationKeys.RgbPath, null, path ?? LocalizationManager.Get(LocalizationKeys.RgbPathNotFound)));
+        Write(LocalizationManager.Format(LocalizationKeys.RgbServer, null, OpenRgbClient.DefaultPort, LocalizationManager.Get(OpenRgbClient.IsServerRunning() ? LocalizationKeys.RgbServerRunning : LocalizationKeys.RgbServerStopped)));
 
         if (args.Any(a => a is "--start"))
         {
@@ -65,18 +55,16 @@ internal static class RgbCli
 
         if (devices.Count == 0)
         {
-            Write("Устройств, которыми можно управлять, не найдено.");
-            Write("Так бывает, если сервер OpenRGB не запущен, устройства не поддерживаются " +
-                  "или подсветкой управляет только утилита производителя.");
+            Write(LocalizationManager.Get(LocalizationKeys.RgbNoDevices));
+            Write(LocalizationManager.Get(LocalizationKeys.RgbNoDevicesHint));
             return Save(log, args);
         }
 
-        Write("Устройства и их возможности:");
+        Write(LocalizationManager.Get(LocalizationKeys.RgbDevices));
         foreach (OpenRgbDevice device in devices)
         {
             Write($"  [{device.Index}] {device.Display}");
-            Write($"      режимы: {(device.Modes.Count == 0 ? "не определены" : string.Join(", ", device.Modes))}" +
-                  $"; прямое управление цветом: {(device.SupportsDirect ? "да" : "нет")}");
+            Write("      " + LocalizationManager.Format(LocalizationKeys.RgbModes, null, device.Modes.Count == 0 ? LocalizationManager.Get(LocalizationKeys.RgbModesUnknown) : string.Join(", ", device.Modes), LocalizationManager.Get(device.SupportsDirect ? LocalizationKeys.ReportAdminYes : LocalizationKeys.ReportAdminNo)));
         }
 
         string? color = Value(args, "--color");
@@ -111,11 +99,11 @@ internal static class RgbCli
             string full = Path.GetFullPath(outPath);
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             File.WriteAllText(full, log.ToString(), new System.Text.UTF8Encoding(false));
-            Console.WriteLine("Отчёт сохранён: " + full);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.RgbReportSaved, null, full));
         }
         catch (Exception ex)
         {
-            Console.WriteLine("Не удалось сохранить отчёт: " + ex.Message);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.RgbReportSaveFailed, null, ex.Message));
         }
 
         return 0;

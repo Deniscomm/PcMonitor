@@ -12,17 +12,7 @@ internal static class BenchmarkCli
 
         if (args.Any(a => a is "--help" or "-h" or "/?"))
         {
-            Console.WriteLine(
-                """
-                Бенчмарки — Мониторинг ПК.
-
-                  PcMonitor.exe --bench                    все тесты (~1 минута)
-                  PcMonitor.exe --bench --cpu              только процессор
-                  PcMonitor.exe --bench --memory           только память
-                  PcMonitor.exe --bench --disk             только диск
-                  PcMonitor.exe --bench --disk-mb 2048     размер файла теста диска
-                  PcMonitor.exe --bench --out report.txt   сохранить отчёт
-                """);
+            Console.WriteLine(LocalizationManager.Get(LocalizationKeys.BenchHelp));
             return 0;
         }
 
@@ -43,29 +33,29 @@ internal static class BenchmarkCli
         {
             if (cpu)
             {
-                Console.WriteLine("Процессор, один поток…");
+                Console.WriteLine(LocalizationManager.Get(LocalizationKeys.BenchCpuSingle));
                 results.Add(BenchmarkSuite.CpuSingle(TimeSpan.FromSeconds(5), cts.Token));
-                Console.WriteLine("Процессор, все потоки…");
+                Console.WriteLine(LocalizationManager.Get(LocalizationKeys.BenchCpuMulti));
                 results.Add(BenchmarkSuite.CpuMulti(TimeSpan.FromSeconds(6), cts.Token));
             }
 
             if (memory)
             {
-                Console.WriteLine($"Память, пропускная способность ({memoryMb} МБ)…");
+                Console.WriteLine(LocalizationManager.Format(LocalizationKeys.BenchMemoryBandwidth, null, memoryMb));
                 results.Add(BenchmarkSuite.MemoryBandwidth(memoryMb, TimeSpan.FromSeconds(5), cts.Token));
-                Console.WriteLine("Память, задержка доступа…");
+                Console.WriteLine(LocalizationManager.Get(LocalizationKeys.BenchMemoryLatency));
                 results.Add(BenchmarkSuite.MemoryLatency(Math.Min(memoryMb, 256), cts.Token));
             }
 
             if (disk)
             {
-                Console.WriteLine($"Диск, последовательная запись {diskMb} МБ…");
+                Console.WriteLine(LocalizationManager.Format(LocalizationKeys.BenchDiskWrite, null, diskMb));
                 results.Add(BenchmarkSuite.DiskSequentialWrite(tempFile, diskMb, cts.Token));
-                Console.WriteLine("Диск, последовательное чтение…");
+                Console.WriteLine(LocalizationManager.Get(LocalizationKeys.BenchDiskRead));
                 results.Add(BenchmarkSuite.DiskSequentialRead(tempFile, diskMb, cts.Token));
-                Console.WriteLine("Диск, случайное чтение 4К…");
+                Console.WriteLine(LocalizationManager.Get(LocalizationKeys.BenchDiskRandomRead));
                 results.Add(BenchmarkSuite.DiskRandom(tempFile, write: false, operations: 4000, cts.Token));
-                Console.WriteLine("Диск, случайная запись 4К…");
+                Console.WriteLine(LocalizationManager.Get(LocalizationKeys.BenchDiskRandomWrite));
                 results.Add(BenchmarkSuite.DiskRandom(tempFile, write: true, operations: 1500, cts.Token));
             }
         }
@@ -82,12 +72,12 @@ internal static class BenchmarkCli
         }
 
         var builder = new StringBuilder();
-        builder.AppendLine("Бенчмарки — Мониторинг ПК");
+        builder.AppendLine(LocalizationManager.Get(LocalizationKeys.BenchReportTitle));
         builder.AppendLine(new string('=', 78));
-        builder.AppendLine($"Дата: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-        builder.AppendLine($"Процессор: {Environment.ProcessorCount} логических ядер");
+        builder.AppendLine(LocalizationManager.Format(LocalizationKeys.BenchReportDate, null, LocalizationManager.FormatDateTime(DateTime.Now)));
+        builder.AppendLine(LocalizationManager.Format(LocalizationKeys.BenchReportProcessor, null, Environment.ProcessorCount));
         builder.AppendLine();
-        builder.AppendLine($"{"Тест",-42}{"Значение",14}{"Единица",10}{"Балл",8}");
+        builder.AppendLine(LocalizationManager.Format(LocalizationKeys.BenchReportHeader, null, LocalizationManager.Get(LocalizationKeys.BenchTableTest), LocalizationManager.Get(LocalizationKeys.BenchTableValue), LocalizationManager.Get(LocalizationKeys.BenchTableUnit), LocalizationManager.Get(LocalizationKeys.BenchTableScore)));
         builder.AppendLine(new string('-', 78));
 
         foreach (BenchmarkResult result in results)
@@ -104,11 +94,11 @@ internal static class BenchmarkCli
         {
             Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
             File.WriteAllText(outPath, text, new UTF8Encoding(false));
-            Console.WriteLine("Отчёт сохранён: " + outPath);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.BenchReportSaved, null, outPath));
         }
         catch (Exception ex)
         {
-            Console.WriteLine("Не удалось сохранить отчёт: " + ex.Message);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.BenchReportSaveFailed, null, ex.Message));
             return 3;
         }
 

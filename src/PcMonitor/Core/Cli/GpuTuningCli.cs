@@ -16,24 +16,14 @@ internal static class GpuTuningCli
         var log = new System.Text.StringBuilder();
         void Write(string line)
         {
+            line = LocalizationManager.SystemValue(line);
             Console.WriteLine(line);
             log.AppendLine(line);
         }
 
         if (args.Any(a => a is "--help" or "-h" or "/?"))
         {
-            Console.WriteLine(
-                """
-                Тонкая настройка видеокарты (NVAPI) — Мониторинг ПК.
-
-                  PcMonitor.exe --gpu-oc                 показать состояние
-                  PcMonitor.exe --gpu-oc --probe         подобрать версии структур NVAPI
-                  PcMonitor.exe --gpu-oc --power 110     лимит мощности в процентах
-                  PcMonitor.exe --gpu-oc --fan 70        обороты вентилятора в процентах
-                  PcMonitor.exe --gpu-oc --fan-auto      вернуть автоматический режим
-                  PcMonitor.exe --gpu-oc --core 100 --mem 400    смещения частот, МГц
-                  PcMonitor.exe --gpu-oc --reset         сбросить смещения частот
-                """);
+            Console.WriteLine(LocalizationManager.Get(LocalizationKeys.GpuTuneHelp));
             return 0;
         }
 
@@ -122,25 +112,25 @@ internal static class GpuTuningCli
 
         NvidiaGpuStatus smi = NvidiaSmi.Read();
         Write(string.Empty);
-        Write("Питание и частоты (официальный интерфейс драйвера)");
+        Write(LocalizationManager.Get(LocalizationKeys.GpuTunePowerHeader));
         Write(new string('-', 90));
-        Write($"Доступно: {(smi.Available ? "да" : "нет")} — {smi.Diagnostics}");
-        Write($"Лимит мощности: {smi.PowerLimitWatts:0} Вт из диапазона {smi.PowerRangeText}, заводское {smi.PowerDefaultWatts:0} Вт");
-        Write($"Частоты: ядро {smi.CoreClockMhz} МГц, память {smi.MemoryClockMhz} МГц; температура {smi.TemperatureC} °C, вентилятор {smi.FanPercent} %");
+        Write(LocalizationManager.Format(LocalizationKeys.GpuTuneAvailable, null, LocalizationManager.Get(smi.Available ? LocalizationKeys.ReportAdminYes : LocalizationKeys.ReportAdminNo), smi.Diagnostics));
+        Write(LocalizationManager.Format(LocalizationKeys.GpuTunePowerLimit, null, smi.PowerLimitWatts, smi.PowerRangeText, smi.PowerDefaultWatts));
+        Write(LocalizationManager.Format(LocalizationKeys.GpuTuneClocks, null, smi.CoreClockMhz, smi.MemoryClockMhz, smi.TemperatureC, smi.FanPercent));
         Write(new string('-', 90));
         Write(string.Empty);
 
         GpuTuningState state = GpuTuning.Read();
         Write(string.Empty);
-        Write("Состояние видеокарты — Мониторинг ПК");
+        Write(LocalizationManager.Get(LocalizationKeys.GpuTuneTitle));
         Write(new string('=', 90));
-        Write($"Доступно управление: {(state.Available ? "да" : "нет")} ({state.Diagnostics})");
-        Write($"Видеокарта: {state.Gpu}");
-        Write($"Лимит мощности: {state.PowerText} (по умолчанию {state.PowerDefaultMw / 1000.0:0} Вт, " +
-              $"диапазон {state.PowerRangeText})");
-        Write($"Температурный предел: {(state.TemperatureLimitC > 0 ? state.TemperatureLimitC + " °C" : "—")}, " +
-              $"сейчас {(state.TemperatureCurrentC > 0 ? state.TemperatureCurrentC + " °C" : "—")}");
-        Write($"Вентилятор: {state.FanPercent} %, {state.FanRpm} об/мин");
+        Write(LocalizationManager.Format(LocalizationKeys.GpuTuneControl, null, LocalizationManager.Get(state.Available ? LocalizationKeys.ReportAdminYes : LocalizationKeys.ReportAdminNo), state.Diagnostics));
+        Write(LocalizationManager.Format(LocalizationKeys.GpuTuneGpu, null, state.Gpu));
+        Write(LocalizationManager.Format(LocalizationKeys.GpuTuneLimit, null, state.PowerText, state.PowerDefaultMw / 1000.0, state.PowerRangeText));
+        Write(LocalizationManager.Format(LocalizationKeys.GpuTuneTemperature, null,
+            state.TemperatureLimitC > 0 ? LocalizationManager.FormatNumber(state.TemperatureLimitC) : LocalizationManager.Get(LocalizationKeys.GpuTuneTemperatureUnavailable),
+            state.TemperatureCurrentC > 0 ? LocalizationManager.FormatNumber(state.TemperatureCurrentC) : LocalizationManager.Get(LocalizationKeys.GpuTuneTemperatureUnavailable)));
+        Write(LocalizationManager.Format(LocalizationKeys.GpuTuneFan, null, state.FanPercent, state.FanRpm));
         Write(string.Empty);
 
         foreach (string detail in state.Details) Write("  • " + detail);
@@ -153,19 +143,18 @@ internal static class GpuTuningCli
                 string full = Path.GetFullPath(outPath);
                 Directory.CreateDirectory(Path.GetDirectoryName(full)!);
                 File.WriteAllText(full, log.ToString(), new System.Text.UTF8Encoding(false));
-                Console.WriteLine("Отчёт сохранён: " + full);
+                Console.WriteLine(LocalizationManager.Format(LocalizationKeys.GpuTuneReportSaved, null, full));
             }
             catch (Exception ex)
             {
-                Console.WriteLine("Не удалось сохранить отчёт: " + ex.Message);
+                Console.WriteLine(LocalizationManager.Format(LocalizationKeys.GpuTuneReportSaveFailed, null, ex.Message));
             }
         }
 
         if (changed)
         {
             Console.WriteLine();
-            Console.WriteLine("Изменения применены. Проверить температуру и стабильность можно авто-тестом " +
-                              "или стресс-тестом во вкладке «Тесты и бенчмарки».");
+            Console.WriteLine(LocalizationManager.Get(LocalizationKeys.GpuTuneApplied));
         }
 
         return 0;

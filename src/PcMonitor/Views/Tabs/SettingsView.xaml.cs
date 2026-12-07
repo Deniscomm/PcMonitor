@@ -144,6 +144,9 @@ public partial class SettingsView : UserControl
         DiscordApplicationIdBox.Text = settings.DiscordApplicationId;
 
         StartupCheck.IsChecked = StartupRegistration.IsEnabled;
+        TrayCloseCheck.IsChecked = settings.MinimizeToTrayOnClose;
+        TrayMinimizeCheck.IsChecked = settings.MinimizeToTrayOnMinimize;
+        TrayStartCheck.IsChecked = settings.StartInTray;
         UpdateTrayStatus();
 
         LogPathBox.Text = settings.LogDirectoryOverride;
@@ -226,6 +229,9 @@ public partial class SettingsView : UserControl
         settings.TopMost = TopMostCheck.IsChecked == true;
         settings.DiscordPresenceEnabled = DiscordPresenceCheck.IsChecked == true;
         settings.DiscordApplicationId = DiscordApplicationIdBox.Text.Trim();
+        settings.MinimizeToTrayOnClose = TrayCloseCheck.IsChecked == true;
+        settings.MinimizeToTrayOnMinimize = TrayMinimizeCheck.IsChecked == true;
+        settings.StartInTray = TrayStartCheck.IsChecked == true;
 
         // Трей и автозапуск
 
@@ -380,6 +386,8 @@ public partial class SettingsView : UserControl
             if (exe is not null)
             {
                 Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+                if (Window.GetWindow(this) is MainWindow mainWindow)
+                    mainWindow.PermitCloseForShutdown();
                 Application.Current.Shutdown();
             }
         }

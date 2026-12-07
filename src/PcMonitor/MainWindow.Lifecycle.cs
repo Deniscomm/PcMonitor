@@ -27,7 +27,11 @@ public partial class MainWindow
             StartupDiagnostics.Mark("window.loaded");
             _service.Start();
             StartupDiagnostics.Mark("sensor.polling.started");
-            if (_settings.StressTestsAccepted is not null) return;
+            if (_settings.StressTestsAccepted is not null)
+            {
+                ApplyStartupTrayPlacement();
+                return;
+            }
 
             var consent = new SafetyConsentWindow(_settings.Language) { Owner = this };
             bool accepted = consent.ShowDialog() == true && consent.Accepted;
@@ -42,12 +46,19 @@ public partial class MainWindow
                 Tabs.SelectedIndex = 0;
                 SetStatus(LocalizationManager.Get(LocalizationKeys.MonitoringOnly, _settings.Language));
             }
+            ApplyStartupTrayPlacement();
         }
         private void MainWindow_ContentRendered(object? sender, EventArgs e)
         {
             StartupDiagnostics.Mark("first.render");
             StartupDiagnostics.Mark("window.visible");
         }
+
+        private void OnApplicationSessionEnding(object? sender, SessionEndingCancelEventArgs e) =>
+            _trayExitRequested = true;
+
+        internal void PermitCloseForShutdown() => _trayExitRequested = true;
+
         private void ConsentButton_Click(object sender, RoutedEventArgs e)
         {
             var consent = new SafetyConsentWindow(_settings.Language) { Owner = this };
@@ -136,6 +147,16 @@ public partial class MainWindow
         }
         protected override void OnClosing(CancelEventArgs e)
         {
+            if (_settings.MinimizeToTrayOnClose && !_trayExitRequested &&
+                !Dispatcher.HasShutdownStarted && _tray is not null)
+            {
+                e.Cancel = true;
+                HideToTray();
+                return;
+            }
+
+            CloseUpdatesWindow();
+            Application.Current.SessionEnding -= OnApplicationSessionEnding;
             _ready = false;
             LocalizationManager.Release(this);
             foreach (DependencyObject view in new DependencyObject[]

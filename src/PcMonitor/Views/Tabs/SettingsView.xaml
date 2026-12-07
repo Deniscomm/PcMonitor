@@ -126,9 +126,12 @@
 
                 <Border Style="{StaticResource SettingsCard}">
                     <StackPanel>
-                        <TextBlock Text="Автозапуск" Style="{StaticResource SettingsTitle}" />
+                        <TextBlock Text="Трей и автозапуск" Style="{StaticResource SettingsTitle}" />
                         <TextBlock Text="Запуск приложения при входе в Windows." Style="{StaticResource SettingsHint}" />
                         <CheckBox x:Name="StartupCheck" Content="Запускать при входе в Windows" />
+                        <CheckBox x:Name="TrayCloseCheck" Content="Закрытие окна убирает приложение в трей (выход — через меню значка)" />
+                        <CheckBox x:Name="TrayMinimizeCheck" Content="Сворачивать окно в трей вместо панели задач" />
+                        <CheckBox x:Name="TrayStartCheck" Content="Запускать сразу свёрнутым в трей" />
                         <Button Content="Проверить автозапуск" Click="StartupCheck_Click" Margin="0,8,0,0" />
                         <TextBlock x:Name="TrayStatusText" Foreground="{DynamicResource TextDimBrush}" FontSize="11"
                                    TextWrapping="Wrap" Margin="0,8,0,0" />

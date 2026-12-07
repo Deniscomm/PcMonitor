@@ -1,5 +1,9 @@
+pub mod api;
+mod application;
 pub mod constants;
 mod counters;
+mod domain;
+mod infrastructure;
 mod inventory;
 mod metrics;
 pub mod monitoring;

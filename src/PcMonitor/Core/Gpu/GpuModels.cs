@@ -1,3 +1,5 @@
+using PcMonitor.Core;
+
 namespace PcMonitor.Core.Gpu;
 
 /// <summary>Пресет качества (как в сцены отражений: чем выше, тем тяжелее сцена).</summary>
@@ -19,8 +21,9 @@ public sealed record GpuAdapterInfo(
     bool IsSoftware)
 {
     public string MemoryText => DedicatedVideoMemoryBytes <= 0
-        ? "объём памяти неизвестен"
-        : $"{DedicatedVideoMemoryBytes / 1024.0 / 1024 / 1024:0.#} ГБ видеопамяти";
+        ? LocalizationManager.Get(LocalizationKeys.GpuAdapterMemoryUnknown)
+        : LocalizationManager.Format(LocalizationKeys.GpuAdapterMemoryText, null,
+            LocalizationManager.FormatNumber(DedicatedVideoMemoryBytes / 1024.0 / 1024 / 1024));
 }
 
 /// <summary>Прогресс GPU-теста для интерфейса.</summary>
@@ -56,4 +59,8 @@ public sealed record GpuTestResult(
 }
 
 /// <summary>Описание сцены для интерфейса.</summary>
-public sealed record GpuSceneInfo(string Name, string Title, string Description, bool IsMultiPass);
+public sealed record GpuSceneInfo(string Name, bool IsMultiPass)
+{
+    public string Title => LocalizationManager.Get($"gpu.scene.{Name}.title");
+    public string Description => LocalizationManager.Get($"gpu.scene.{Name}.description");
+}

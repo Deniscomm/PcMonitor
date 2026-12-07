@@ -40,26 +40,15 @@ internal static class AutoTestCli
         ConsoleHelper.Attach();
         Trace($"консоль подключена, вывод перенаправлен: {Console.IsOutputRedirected}");
 
+        AppSettings settings = AppSettings.Load();
+        LocalizationManager.SetLanguage(settings.Language);
+
         if (args.Any(a => a is "--help" or "-h" or "/?"))
         {
-            Console.WriteLine(
-                """
-                Авто-тест компьютера — Мониторинг ПК.
-
-                  PcMonitor.exe --autotest                     полный тест (фазы по 30 секунд)
-                  PcMonitor.exe --autotest --quick             быстрый тест (фазы по 15 секунд)
-                  PcMonitor.exe --autotest --seconds 60        длительность каждой фазы
-                  PcMonitor.exe --autotest --components cpu,ram,gpu,storage
-                  PcMonitor.exe --autotest --memory 4096 --disk-mb 1024
-                  PcMonitor.exe --autotest --out report.html
-
-                Проверяются: процессор, память, видеокарта, накопители, мат. плата,
-                вентиляторы, NPU, сеть. Итог — отчёт с оценкой и рекомендациями.
-                """);
+            Console.WriteLine(LocalizationManager.Get(LocalizationKeys.CliAutoTestHelp));
             return 0;
         }
 
-        AppSettings settings = AppSettings.Load();
         AutoTestOptions options = BuildOptions(args, settings);
         Trace($"настройки загружены, папка данных {AppSettings.DataDirectory}, фаз по {options.PhaseDuration.TotalSeconds:0} с");
 
@@ -90,13 +79,13 @@ internal static class AutoTestCli
         service.Start();
         Trace("служба датчиков запущена");
 
-        Console.WriteLine("Инициализация датчиков…");
+        Console.WriteLine(LocalizationManager.Get(LocalizationKeys.CliInitSensors));
         var wait = System.Diagnostics.Stopwatch.StartNew();
         while (context.Rows.Count == 0 && wait.Elapsed < TimeSpan.FromSeconds(20))
             Thread.Sleep(200);
 
-        Console.WriteLine($"Датчиков: {context.Rows.Count}, права администратора: {(service.IsElevated ? "да" : "нет")}");
-        Console.WriteLine($"Фазы по {options.PhaseDuration.TotalSeconds:0} с. Тест идёт…");
+        Console.WriteLine(LocalizationManager.Format(LocalizationKeys.CliSensorSummary, null, context.Rows.Count, LocalizationManager.Get(service.IsElevated ? LocalizationKeys.ReportAdminYes : LocalizationKeys.ReportAdminNo)));
+        Console.WriteLine(LocalizationManager.Format(LocalizationKeys.CliPhaseStart, null, options.PhaseDuration.TotalSeconds.ToString("0", System.Globalization.CultureInfo.CurrentCulture)));
         Console.WriteLine();
 
         Trace($"датчиков {context.Rows.Count}, создаю авто-тест");
@@ -108,7 +97,7 @@ internal static class AutoTestCli
         var progress = new Progress<AutoTestProgress>(p =>
         {
             Trace($"[{p.PhaseIndex}/{p.PhaseCount}] {p.Phase}: {p.Status} ({p.Percent:0} %)");
-            Console.WriteLine($"  [{p.PhaseIndex}/{p.PhaseCount}] {p.Phase}: {p.Status}");
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.CliPhaseProgress, null, p.PhaseIndex, p.PhaseCount, p.Phase, p.Status));
         });
 
         AutoTestReport report;
@@ -118,7 +107,7 @@ internal static class AutoTestCli
         }
         catch (Exception ex)
         {
-            Console.WriteLine("Ошибка авто-теста: " + ex.Message);
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.CliFailure, null, ex.Message));
             return 2;
         }
         finally
@@ -130,15 +119,15 @@ internal static class AutoTestCli
         Trace($"отчёт готов: оценка {report.Score}, {report.Summary}");
         Console.WriteLine();
         Console.WriteLine(new string('=', 100));
-        Console.WriteLine($"ОЦЕНКА: {report.Score}/100 — {report.Summary}");
+        Console.WriteLine(LocalizationManager.Format(LocalizationKeys.CliScore, null, report.Score, report.Summary));
         Console.WriteLine(new string('=', 100));
         Console.WriteLine();
 
         foreach (Verdict verdict in report.Verdicts)
         {
-            Console.WriteLine($"[{verdict.LevelText.ToUpperInvariant()}] {verdict.Component}: {verdict.Title}");
-            Console.WriteLine($"    {verdict.Detail}");
-            Console.WriteLine($"    Совет: {verdict.Recommendation}");
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.CliVerdict, null, LocalizationManager.T(verdict.LevelText).ToUpperInvariant(), verdict.Component, verdict.Title));
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.CliDetailLine, null, verdict.Detail));
+            Console.WriteLine(LocalizationManager.Format(LocalizationKeys.CliAdvice, null, verdict.Recommendation));
             Console.WriteLine();
         }
 
@@ -149,12 +138,12 @@ internal static class AutoTestCli
             {
                 string full = Path.GetFullPath(reportPath);
                 Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-                File.WriteAllText(full, BuildTextReport(report));
-                Console.WriteLine("Отчёт сохранён: " + full);
+                File.WriteAllText(full, HtmlReportWriter.BuildText(report));
+                Console.WriteLine(LocalizationManager.Format(LocalizationKeys.CliReportSaved, null, full));
             }
             catch (Exception ex)
             {
-                Console.WriteLine("Не удалось сохранить отчёт: " + ex.Message);
+                Console.WriteLine(LocalizationManager.Format(LocalizationKeys.CliReportSaveFailed, null, ex.Message));
             }
         }
 
@@ -174,11 +163,11 @@ internal static class AutoTestCli
             GpuTestResult result = engine.RunRasterTest("bloom", GpuPreset.High,
                 TimeSpan.FromSeconds(load), null, token, syncEveryNFrames: 8);
 
-            return (errors, $"{engine.Adapter.Name}: {result.AverageFps:0.0} FPS, артефактов {errors}");
+            return (errors, LocalizationManager.Format(LocalizationKeys.CliGpuDetails, null, engine.Adapter.Name, result.AverageFps, errors));
         }
         catch (Exception ex)
         {
-            return (0, "ошибка GPU-нагрузки: " + ex.Message);
+            return (0, LocalizationManager.Format(LocalizationKeys.CliGpuFailed, null, ex.Message));
         }
     }
 
@@ -224,43 +213,6 @@ internal static class AutoTestCli
             DiskPath = settings.DiskTestDirectory,
             SaveReport = true,
         };
-    }
-
-    private static string BuildTextReport(AutoTestReport report)
-    {
-        var builder = new System.Text.StringBuilder();
-        builder.AppendLine("АВТО-ТЕСТ КОМПЬЮТЕРА — Мониторинг ПК");
-        builder.AppendLine(new string('=', 100));
-        builder.AppendLine($"Дата: {report.Started:dd.MM.yyyy HH:mm:ss}   Длительность: {report.Duration:mm\\:ss}");
-        builder.AppendLine($"Машина: {report.Machine}   Права администратора: {(report.Elevated ? "да" : "нет")}");
-        builder.AppendLine($"Оценка: {report.Score}/100 — {report.Summary}");
-        builder.AppendLine();
-
-        builder.AppendLine("ВЫВОДЫ");
-        builder.AppendLine(new string('-', 100));
-        foreach (Verdict verdict in report.Verdicts)
-        {
-            builder.AppendLine($"[{verdict.LevelText.ToUpperInvariant()}] {verdict.Component}: {verdict.Title}");
-            builder.AppendLine($"    {verdict.Detail}");
-            builder.AppendLine($"    Совет: {verdict.Recommendation}");
-        }
-
-        builder.AppendLine();
-        builder.AppendLine("СОСТАВ СИСТЕМЫ");
-        builder.AppendLine(new string('-', 100));
-        foreach (ComponentInfo component in report.Components)
-            builder.AppendLine($"{component.Name,-42}{component.Details}");
-
-        foreach (AutoTestPhase phase in report.Phases)
-        {
-            builder.AppendLine();
-            builder.AppendLine($"ФАЗА: {phase.Name} — {phase.Duration.TotalSeconds:0} с, ошибок {phase.Errors}");
-            if (!string.IsNullOrWhiteSpace(phase.Notes)) builder.AppendLine(phase.Notes);
-            foreach (MetricSummary metric in phase.Metrics.Values.Where(m => m.HasData))
-                builder.AppendLine($"  {metric.Name,-34}мин {metric.MinText,-16}сред {metric.AverageText,-16}макс {metric.MaxText}");
-        }
-
-        return builder.ToString();
     }
 
     private static string? GetValue(string[] args, string name)

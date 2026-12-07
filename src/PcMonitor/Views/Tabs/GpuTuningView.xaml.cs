@@ -56,9 +56,9 @@ public partial class GpuTuningView : UserControl
         if (_busy) return;
 
         _status = NvidiaSmi.Read();
-        GpuNameText.Text = _status.Available
+        GpuNameText.Text = LocalizationManager.SystemValue(_status.Available
             ? $"{_status.Name} · драйвер отвечает"
-            : "Видеокарта NVIDIA не найдена: " + _status.Diagnostics;
+            : "Видеокарта NVIDIA не найдена: " + _status.Diagnostics);
 
         if (!_status.Available)
         {
@@ -66,12 +66,12 @@ public partial class GpuTuningView : UserControl
             return;
         }
 
-        StatePowerText.Text = $"{_status.PowerLimitWatts:0} Вт";
-        StateTempText.Text = $"{_status.TemperatureC} °C";
-        StateCoreText.Text = $"{_status.CoreClockMhz} МГц";
-        StateMemoryText.Text = $"{_status.MemoryClockMhz} МГц";
+        StatePowerText.Text = LocalizationManager.SystemValue($"{_status.PowerLimitWatts:0} Вт");
+        StateTempText.Text = LocalizationManager.SystemValue($"{_status.TemperatureC} °C");
+        StateCoreText.Text = LocalizationManager.SystemValue($"{_status.CoreClockMhz} МГц");
+        StateMemoryText.Text = LocalizationManager.SystemValue($"{_status.MemoryClockMhz} МГц");
 
-        PowerRangeText.Text = $"Драйвер допускает {_status.PowerRangeText}; заводское значение {_status.PowerDefaultWatts:0} Вт";
+        PowerRangeText.Text = LocalizationManager.SystemValue($"Драйвер допускает {_status.PowerRangeText}; заводское значение {_status.PowerDefaultWatts:0} Вт");
 
         if (Math.Abs(PowerSlider.Minimum - _status.PowerMinWatts) > 0.5 || Math.Abs(PowerSlider.Maximum - _status.PowerMaxWatts) > 0.5)
         {
@@ -84,10 +84,10 @@ public partial class GpuTuningView : UserControl
             PowerSlider.Value = _status.PowerLimitWatts;
 
         PowerValueText.Text = $"{PowerSlider.Value:0} Вт";
-        LimitsText.Text = $"Текущий режим: лимит {_status.PowerLimitWatts:0} Вт, вентилятор {_status.FanPercent} %, " +
+        LimitsText.Text = LocalizationManager.SystemValue($"Текущий режим: лимит {_status.PowerLimitWatts:0} Вт, вентилятор {_status.FanPercent} %, " +
                           $"температура {_status.TemperatureC} °C, частоты {_status.CoreClockMhz}/{_status.MemoryClockMhz} МГц " +
-                          "(ядро/память).";
-        MemoryLockText.Text = "Блокировка памяти: " + NvidiaSmi.MemoryLockInfo();
+                          "(ядро/память).");
+        MemoryLockText.Text = LocalizationManager.SystemValue("Блокировка памяти: " + NvidiaSmi.MemoryLockInfo());
     }
 
     private void Power_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -161,7 +161,7 @@ public partial class GpuTuningView : UserControl
         _busy = true;
         try
         {
-            string result = action();
+            string result = LocalizationManager.SystemValue(action());
             Log($"{title}: {result}");
             StatusChanged?.Invoke(result);
         }
@@ -178,6 +178,7 @@ public partial class GpuTuningView : UserControl
 
     private void Log(string message)
     {
+        message = LocalizationManager.SystemValue(message);
         LogBox.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
         LogBox.ScrollToEnd();
     }

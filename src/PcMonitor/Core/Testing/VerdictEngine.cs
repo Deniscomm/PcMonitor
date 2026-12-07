@@ -37,7 +37,8 @@ internal static class VerdictEngine
         {
             double? isolated = cpu.MaxOf("Процессор: температура");
             double? together = combined.MaxOf("Процессор: температура");
-            if (isolated.HasValue && together.HasValue && together.Value - isolated.Value > 8)
+            if (isolated.HasValue && together.HasValue
+                && RustVerdictPolicyBridge.CombinedCoolingDeltaExceeded(isolated.Value, together.Value))
             {
                 report.Verdicts.Add(new Verdict(VerdictLevel.Attention, "Охлаждение",
                     "В корпусе хуже продув, чем при изолированной нагрузке",
@@ -47,7 +48,7 @@ internal static class VerdictEngine
             }
         }
 
-        report.Score = Math.Clamp(100 - report.AttentionCount * 12 - report.BadCount * 30, 0, 100);
+        report.Score = RustVerdictPolicyBridge.Score(report.AttentionCount, report.BadCount);
 
         string scope = selected.Count == 0 || selected.Count == Enum.GetValues<ComponentKind>().Length
             ? "по всему компьютеру"
@@ -76,21 +77,21 @@ internal static class VerdictEngine
             return;
         }
 
-        VerdictLevel level = maximum.Value < 75 ? VerdictLevel.Good
-            : maximum.Value < 88 ? VerdictLevel.Attention
-            : VerdictLevel.Bad;
+        VerdictLevel level = RustVerdictPolicyBridge.CpuTemperature(maximum.Value);
 
-        string text = maximum.Value < 75
-            ? $"Под нагрузкой максимум {maximum.Value:0.0} °C — отличный результат."
-            : maximum.Value < 88
-                ? $"Под нагрузкой максимум {maximum.Value:0.0} °C — допустимо, но близко к пределу."
-                : $"Под нагрузкой максимум {maximum.Value:0.0} °C — это перегрев.";
+        string text = level switch
+        {
+            VerdictLevel.Good => $"Под нагрузкой максимум {maximum.Value:0.0} °C — отличный результат.",
+            VerdictLevel.Attention => $"Под нагрузкой максимум {maximum.Value:0.0} °C — допустимо, но близко к пределу.",
+            _ => $"Под нагрузкой максимум {maximum.Value:0.0} °C — это перегрев.",
+        };
 
-        string advice = maximum.Value < 75
-            ? "Ничего делать не нужно."
-            : maximum.Value < 88
-                ? "Проверьте термопасту, чистоту радиатора и кривую вентилятора."
-                : "Срочно проверьте охлаждение: термопаста, крепление кулера, пыль, лимиты питания.";
+        string advice = level switch
+        {
+            VerdictLevel.Good => "Ничего делать не нужно.",
+            VerdictLevel.Attention => "Проверьте термопасту, чистоту радиатора и кривую вентилятора.",
+            _ => "Срочно проверьте охлаждение: термопаста, крепление кулера, пыль, лимиты питания.",
+        };
 
         report.Verdicts.Add(new Verdict(level, "Процессор", "Температура под нагрузкой", text, advice));
 
@@ -105,7 +106,8 @@ internal static class VerdictEngine
 
         double? idleClock = idle?.AverageOf("Процессор: частота");
         double? loadClock = cpu?.AverageOf("Процессор: частота");
-        if (idleClock is > 0 && loadClock is > 0 && loadClock.Value < idleClock.Value * 0.92)
+        if (idleClock is > 0 && loadClock is > 0
+            && RustVerdictPolicyBridge.CpuMayThrottle(idleClock.Value, loadClock.Value))
         {
             report.Verdicts.Add(new Verdict(VerdictLevel.Attention, "Процессор", "Возможен троттлинг",
                 $"Под нагрузкой частота в среднем {loadClock.Value:0} МГц, в простое {idleClock.Value:0} МГц.",
@@ -125,9 +127,7 @@ internal static class VerdictEngine
             return;
         }
 
-        VerdictLevel level = temperature.Value < 75 ? VerdictLevel.Good
-            : temperature.Value < 83 ? VerdictLevel.Attention
-            : VerdictLevel.Bad;
+        VerdictLevel level = RustVerdictPolicyBridge.GpuTemperature(temperature.Value);
 
         report.Verdicts.Add(new Verdict(level, "Видеокарта", "Температура под нагрузкой",
             $"Максимум {temperature.Value:0.0} °C." +
@@ -140,10 +140,11 @@ internal static class VerdictEngine
         if (hotspot.HasValue)
         {
             double delta = hotspot.Value - temperature.Value;
-            report.Verdicts.Add(new Verdict(delta > 20 ? VerdictLevel.Attention : VerdictLevel.Good,
+            VerdictLevel deltaLevel = RustVerdictPolicyBridge.HotspotDelta(delta);
+            report.Verdicts.Add(new Verdict(deltaLevel,
                 "Видеокарта", "Разница ядро / hot spot",
                 $"Hot spot {hotspot.Value:0.0} °C при ядре {temperature.Value:0.0} °C — разница {delta:0.0} °C.",
-                delta > 20
+                deltaLevel == VerdictLevel.Attention
                     ? "Большая разница говорит о высохшей термопасте или плохом прижиме — стоит обслужить карту."
                     : "Разница в норме."));
         }
@@ -219,11 +220,8 @@ internal static class VerdictEngine
         // По одному выводу на каждый проверенный диск: два SSD дают два результата.
         foreach (StorageDiskResult result in report.DiskResults)
         {
-            double expectedRead = 500;
-            VerdictLevel speedLevel = result.ReadMegabytesPerSecond >= expectedRead * 1.2 ? VerdictLevel.Good
-                : result.ReadMegabytesPerSecond >= expectedRead * 0.6 ? VerdictLevel.Good
-                : result.ReadMegabytesPerSecond > 0 ? VerdictLevel.Attention
-                : VerdictLevel.Info;
+            VerdictLevel speedLevel = RustVerdictPolicyBridge.StorageReadSpeed(result.ReadMegabytesPerSecond);
+            StorageSpeedCategory speedCategory = RustVerdictPolicyBridge.ClassifyStorageSpeed(result.ReadMegabytesPerSecond);
 
             string speedText = result.ReadMegabytesPerSecond > 0
                 ? result.SpeedsText
@@ -231,18 +229,16 @@ internal static class VerdictEngine
 
             report.Verdicts.Add(new Verdict(speedLevel, "Накопители", $"Скорости: {result.Disk}",
                 speedText + (result.Volume != "—" ? $" (том {result.Volume})" : string.Empty),
-                result.ReadMegabytesPerSecond >= expectedRead * 1.2
+                speedCategory == StorageSpeedCategory.Nvme
                     ? "Скорости соответствуют NVMe-накопителю."
-                    : result.ReadMegabytesPerSecond >= expectedRead * 0.6
+                    : speedCategory == StorageSpeedCategory.Sata
                         ? "Скорости соответствуют SATA-накопителю."
                         : "Проверьте, не заполнен ли диск и не мешает ли что-то обмену (драйверы чипсета, режим SATA)."));
 
             if (result.TemperatureCelsius.HasValue)
             {
                 double temperature = result.TemperatureCelsius.Value;
-                VerdictLevel level = temperature < 55 ? VerdictLevel.Good
-                    : temperature < 70 ? VerdictLevel.Attention
-                    : VerdictLevel.Bad;
+                VerdictLevel level = RustVerdictPolicyBridge.StorageTemperature(temperature);
 
                 report.Verdicts.Add(new Verdict(level, "Накопители", $"Температура: {result.Disk}",
                     $"Максимум {temperature:0.0} °C.",
@@ -263,14 +259,14 @@ internal static class VerdictEngine
             double readErrors = counters.Count > 0 ? counters.Max(c => Wmi.Double(c, "ReadErrorsTotal")) : 0;
             double writeErrors = counters.Count > 0 ? counters.Max(c => Wmi.Double(c, "WriteErrorsTotal")) : 0;
 
-            bool healthy = health.Length == 0 || health == "0" || health.Equals("Healthy", StringComparison.OrdinalIgnoreCase);
-            bool errors = readErrors > 0 || writeErrors > 0;
+            bool unhealthy = RustStoragePolicyBridge.IsDiskUnhealthy(health, readErrors, writeErrors);
+            bool healthy = !unhealthy;
 
-            report.Verdicts.Add(new Verdict(!healthy || errors ? VerdictLevel.Bad : VerdictLevel.Good,
+            report.Verdicts.Add(new Verdict(unhealthy ? VerdictLevel.Bad : VerdictLevel.Good,
                 "Накопители", $"Состояние: {name}",
                 $"Тип носителя {MediaText(media)}, состояние {(healthy ? "в норме" : health)}, " +
                 $"износ {wear:0} %, ошибок чтения {readErrors:0}, записи {writeErrors:0}.",
-                !healthy || errors
+                unhealthy
                     ? "Сделайте резервную копию важных данных и проверьте диск утилитой производителя."
                     : "Диск здоров; полезно периодически наблюдать за износом."));
         }
@@ -288,7 +284,8 @@ internal static class VerdictEngine
             int responding = spinning.Count(f => f.Responds);
 
             // Проблемой считаем только ситуацию, когда вентилятор вращался и остановился.
-            bool stoppedSuddenly = spinning.Any(f => f.IdleRpm > 30 && f.LoadRpm <= 30);
+            bool stoppedSuddenly = spinning.Any(f =>
+                RustVerdictPolicyBridge.FanStoppedDuringLoad(f.IdleRpm, f.LoadRpm));
 
             report.Verdicts.Add(new Verdict(stoppedSuddenly ? VerdictLevel.Bad : VerdictLevel.Good,
                 "Вентиляторы", "Реакция на нагрузку",
@@ -324,7 +321,7 @@ internal static class VerdictEngine
             return;
         }
 
-        bool fanSpinning = maxFan.Value > 300;
+        bool fanSpinning = RustVerdictPolicyBridge.FanHasSufficientSpeed(maxFan.Value);
         report.Verdicts.Add(new Verdict(fanSpinning ? VerdictLevel.Good : VerdictLevel.Attention,
             "Вентиляторы", "Работа под нагрузкой",
             $"Максимальные обороты {maxFan.Value:0} об/мин.",
@@ -352,7 +349,7 @@ internal static class VerdictEngine
         {
             if (!value.HasValue) return;
             details.Add($"{name}: {value.Value:0.00} В");
-            if (value.Value < min || value.Value > max) problems.Add(name);
+            if (RustVerdictPolicyBridge.VoltageOutOfRange(value.Value, min, max)) problems.Add(name);
         }
 
         if (details.Count > 0)
@@ -368,9 +365,7 @@ internal static class VerdictEngine
         double? boardTemp = combined?.MaxOf("Плата: температура");
         if (boardTemp.HasValue)
         {
-            VerdictLevel level = boardTemp.Value < 60 ? VerdictLevel.Good
-                : boardTemp.Value < 75 ? VerdictLevel.Attention
-                : VerdictLevel.Bad;
+            VerdictLevel level = RustVerdictPolicyBridge.MotherboardTemperature(boardTemp.Value);
 
             report.Verdicts.Add(new Verdict(level, "Мат. плата", "Температура платы",
                 $"Максимум {boardTemp.Value:0.0} °C.",
@@ -382,10 +377,11 @@ internal static class VerdictEngine
         if (DateTime.TryParseExact(biosDate, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime date))
         {
             double years = (DateTime.Now - date).TotalDays / 365.25;
-            report.Verdicts.Add(new Verdict(years > 3 ? VerdictLevel.Attention : VerdictLevel.Good,
+            bool updateRecommended = RustVerdictPolicyBridge.BiosUpdateRecommended(years);
+            report.Verdicts.Add(new Verdict(updateRecommended ? VerdictLevel.Attention : VerdictLevel.Good,
                 "Мат. плата", "Версия BIOS",
                 $"BIOS {Wmi.Get(bios, "SMBIOSBIOSVersion")} от {biosDate} ({years:0.#} года назад).",
-                years > 3
+                updateRecommended
                     ? "Обновление BIOS может улучшить совместимость памяти и стабильность; обновляйтесь осторожно."
                     : "Обновление не требуется."));
         }

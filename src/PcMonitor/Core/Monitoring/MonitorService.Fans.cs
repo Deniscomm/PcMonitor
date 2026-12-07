@@ -75,16 +75,23 @@ public sealed partial class MonitorService
             double? primary = TemperatureFor(profile.SensorId);
             double? second = profile.Mode == FanProfile.Mix ? TemperatureFor(profile.SecondSensorId) : null;
             double? cpu = TemperatureFor("@cpu"), gpu = TemperatureFor("@gpu");
-            bool critical = (primary >= profile.CriticalTemperature) || (second >= profile.CriticalTemperature)
-                || cpu >= 95 || gpu >= 90;
-            bool stale = (now - _lastFanSnapshotUtc).TotalSeconds > 5;
-            bool missing = profile.Mode != FanProfile.Manual && (!primary.HasValue || (profile.Mode == FanProfile.Mix && !second.HasValue));
+            int protectionReason = RustFanPolicyBridge.ProtectionReason(
+                primary,
+                second,
+                cpu,
+                gpu,
+                profile.CriticalTemperature,
+                (now - _lastFanSnapshotUtc).TotalSeconds,
+                profile.Mode == FanProfile.Mix,
+                profile.Mode == FanProfile.Manual);
             double desired;
             string reason;
-            if (critical || stale || missing)
+            if (protectionReason != 0)
             {
                 desired = 100;
-                reason = critical ? "Перегрев: защита 100 %" : "Температура недоступна: защита 100 %";
+                reason = protectionReason == 1
+                    ? "Перегрев: защита 100 %"
+                    : "Температура недоступна: защита 100 %";
                 state.FallingSinceUtc = null;
             }
             else if (profile.Mode == FanProfile.Manual)
@@ -96,19 +103,14 @@ public sealed partial class MonitorService
             {
                 double temperature = primary!.Value;
                 // Do not suppress a rising temperature; hysteresis damps falling/small fluctuations.
-                if (state.LastTemperature is double previous && temperature < previous && previous - temperature < profile.Hysteresis)
-                    temperature = previous;
+                temperature = RustFanPolicyBridge.ApplyHysteresis(
+                    temperature, state.LastTemperature, profile.Hysteresis);
                 state.LastTemperature = temperature;
                 desired = FanCurve.Demand(profile, temperature);
                 if (profile.Mode == FanProfile.Mix)
                 {
                     double other = FanCurve.Demand(profile, second!.Value);
-                    desired = profile.MixFunction switch
-                    {
-                        "Минимум" => Math.Min(desired, other),
-                        "Среднее" => (desired + other) / 2,
-                        _ => Math.Max(desired, other),
-                    };
+                    desired = RustFanPolicyBridge.CombineDemands(desired, other, profile.MixFunction);
                 }
                 reason = $"{profile.Mode} · {primary:0.#} °C → {desired:0} %";
                 if (state.LastPercent is double last)
@@ -117,13 +119,17 @@ public sealed partial class MonitorService
                     if (desired < last)
                     {
                         state.FallingSinceUtc ??= now;
-                        desired = (now - state.FallingSinceUtc.Value).TotalSeconds < profile.DownDelaySeconds
-                            ? last : Math.Max(desired, last - profile.StepDownPerSecond * elapsed);
+                        double fallingSeconds = (now - state.FallingSinceUtc.Value).TotalSeconds;
+                        desired = RustFanPolicyBridge.LimitChange(
+                            desired, last, elapsed, true, fallingSeconds, profile.DownDelaySeconds,
+                            profile.StepUpPerSecond, profile.StepDownPerSecond);
                     }
                     else
                     {
                         state.FallingSinceUtc = null;
-                        desired = Math.Min(desired, last + profile.StepUpPerSecond * elapsed);
+                        desired = RustFanPolicyBridge.LimitChange(
+                            desired, last, elapsed, false, 0.0, profile.DownDelaySeconds,
+                            profile.StepUpPerSecond, profile.StepDownPerSecond);
                     }
                 }
             }

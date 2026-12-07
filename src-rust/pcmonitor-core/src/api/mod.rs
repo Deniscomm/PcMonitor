@@ -1,0 +1,10 @@
+pub mod benchmark_policy;
+pub mod component_detection;
+pub mod diagnostic_log;
+pub mod diagnostics_policy;
+pub mod fan_policy;
+pub mod sensor_policy;
+pub mod storage_policy;
+pub mod stress_policy;
+pub mod verdict_policy;
+pub mod version_acceptance;

@@ -1,3 +1,4 @@
+using PcMonitor.Core;
 using System.Diagnostics;
 using LibreHardwareMonitor.Hardware;
 using PcMonitor.Core.Stress;
@@ -50,22 +51,22 @@ public sealed class AutoTestRunner
 
         try
         {
-            Log("Авто-тест запущен.");
+            Log(LocalizationManager.Get("autotest.runner.text.8ad76e26f604"));
 
             // 1. Инвентаризация
-            var inventory = new AutoTestPhase("Инвентаризация", "Определение состава комплектующих");
+            var inventory = new AutoTestPhase(LocalizationManager.Get("autotest.runner.text.074ca0b40485"), LocalizationManager.Get("autotest.runner.text.ba6dbb6084f9"));
             _active = inventory;
-            Report(inventory, "Собираю сведения о железе…");
+            Report(inventory, LocalizationManager.Get("autotest.runner.text.a3fa61c26bdc"));
             List<ComponentInfo> components = await Task.Run(() => ComponentInventory.Collect(_context.Rows.ToList()), token);
             _report.Components.AddRange(components);
             foreach (ComponentInfo component in components)
             {
-                Report(inventory, $"{component.Name}: {component.Details}" + (component.Present ? string.Empty : " (не обнаружено)"));
+                Report(inventory, $"{component.Name}: {component.Details}" + (component.Present ? string.Empty : LocalizationManager.Get("autotest.runner.text.b3b3c7e91c8d")));
             }
 
             inventory.Duration = TimeSpan.Zero;
             Finish(inventory);
-            progress?.Report(new AutoTestProgress(inventory.Name, 1, 1, 0.05, "состав определён"));
+            progress?.Report(new AutoTestProgress(inventory.Name, 1, 1, 0.05, LocalizationManager.Get("autotest.runner.text.4027485534ac")));
 
             var phases = BuildPhasePlan();
             int index = 0;
@@ -78,9 +79,9 @@ public sealed class AutoTestRunner
                 double phaseStart = (double)index / phases.Count;
                 double phaseSpan = 1.0 / phases.Count;
 
-                Report(phase, $"Фаза «{name}»: {description}");
+                Report(phase, LocalizationManager.Format(LocalizationKeys.AutoTestPhaseStarted, null, name, description));
                 progress?.Report(new AutoTestProgress(name, index + 1, phases.Count, phaseStart,
-                    $"выполняется: {description}"));
+                    LocalizationManager.Format(LocalizationKeys.AutoTestPhaseInProgress, null, description)));
 
                 var watch = Stopwatch.StartNew();
                 string notes = string.Empty;
@@ -90,11 +91,11 @@ public sealed class AutoTestRunner
                 }
                 catch (OperationCanceledException)
                 {
-                    notes = "фаза прервана";
+                    notes = LocalizationManager.Get("autotest.runner.text.2651049d3a44");
                 }
                 catch (Exception ex)
                 {
-                    notes = "ошибка фазы: " + ex.Message;
+                    notes = LocalizationManager.Get("autotest.runner.text.355d75603a67") + ex.Message;
                     phase.Errors++;
                 }
 
@@ -105,27 +106,27 @@ public sealed class AutoTestRunner
 
                 index++;
                 progress?.Report(new AutoTestProgress(name, index, phases.Count, phaseStart + phaseSpan,
-                    "готово"));
+                    LocalizationManager.Get("autotest.runner.text.15465696c6c9")));
             }
 
             _active = null;
             total.Stop();
             _report.Duration = total.Elapsed;
 
-            Log("Формирую выводы…");
+            Log(LocalizationManager.Get("autotest.runner.text.678aa73650f7"));
             VerdictEngine.Evaluate(_report, _context.Rows.ToList(), _options);
-            Log($"Итог: {_report.Summary}");
+            Log(LocalizationManager.Format(LocalizationKeys.AutoTestSummary, null, _report.Summary));
 
             if (_options.SaveReport)
             {
                 try
                 {
                     string path = HtmlReportWriter.Save(_report);
-                    Log("Отчёт сохранён: " + path);
+                    Log(LocalizationManager.Get("autotest.runner.text.74d2e8446ff9") + path);
                 }
                 catch (Exception ex)
                 {
-                    Log("Не удалось сохранить отчёт: " + ex.Message);
+                    Log(LocalizationManager.Get("autotest.runner.text.c2e6e8d27e9e") + ex.Message);
                 }
             }
 
@@ -144,32 +145,32 @@ public sealed class AutoTestRunner
     {
         var plan = new List<(string, string, Func<CancellationToken, Task<string>>)>();
 
-        plan.Add(("Простой", "базовые температуры и обороты без нагрузки",
+        plan.Add((LocalizationManager.Get("autotest.runner.text.4c282f571a5e"), LocalizationManager.Get("autotest.runner.text.27a118ab33e1"),
             async ct =>
             {
                 await Task.Delay(_options.IdleDuration, ct);
-                return $"замер в простое {_options.IdleDuration.TotalSeconds:0} с";
+                return LocalizationManager.Format(LocalizationKeys.AutoTestIdleMeasure, null, _options.IdleDuration.TotalSeconds);
             }));
 
         if (_options.Has(ComponentKind.Cpu))
         {
-            plan.Add(("Процессор", "максимальная вычислительная нагрузка на все ядра",
+            plan.Add((LocalizationManager.Get("autotest.runner.text.ef345abf2031"), LocalizationManager.Get("autotest.runner.text.3c6451e38cfe"),
                 async ct =>
                 {
                     CpuRenderResult result = await Task.Run(
                         () => CpuRenderBenchmark.RunMulti(_options.PhaseDuration, null, null, ct), ct);
-                    _report.Log.Add($"Рендер-бенчмарк (все ядра): балл {result.ScoreText}, {result.Details}");
-                    return $"рендер: балл {result.ScoreText} ({result.Details})";
+                    _report.Log.Add(LocalizationManager.Format(LocalizationKeys.AutoTestCpuBenchLog, null, result.ScoreText, result.Details));
+                    return LocalizationManager.Format(LocalizationKeys.AutoTestCpuBenchResult, null, result.ScoreText, result.Details);
                 }));
         }
 
         if (_options.Has(ComponentKind.Ram))
         {
-            plan.Add(("Память", "полный набор шаблонов проверки памяти с поиском ошибок данных",
+            plan.Add((LocalizationManager.Get("autotest.runner.text.f63c10e017ba"), LocalizationManager.Get("autotest.runner.text.73ec9cdac671"),
                 async ct =>
                 {
                     List<IStressTest> patterns = StressTestCatalog.ByCategory(StressCategory.Memory).ToList();
-                    if (patterns.Count == 0) return "тесты памяти недоступны";
+                    if (patterns.Count == 0) return LocalizationManager.Get("autotest.runner.text.7e33cce76bd7");
 
                     var options = new StressOptions
                     {
@@ -198,27 +199,25 @@ public sealed class AutoTestRunner
                         totalErrors += result.TotalErrors;
                         _report.MemoryPatterns.Add(new MemoryPatternResult(
                             test.Name, result.TotalErrors, result.AverageThroughput, result.Duration,
-                            result.TotalErrors == 0 ? "чисто" : "расхождения"));
+                            result.TotalErrors == 0 ? LocalizationManager.Get("autotest.runner.text.789a34b71712") : LocalizationManager.Get("autotest.runner.text.8b68e2638ca7")));
 
-                        Report(_active!, $"{test.Name}: ошибок {result.TotalErrors}, " +
-                                          $"скорость {result.AverageThroughput:0.0}");
+                        Report(_active!, LocalizationManager.Format(LocalizationKeys.AutoTestMemoryProgress, null, test.Name, result.TotalErrors, result.AverageThroughput));
                     }
 
-                    notes.Add($"шаблонов {_report.MemoryPatterns.Count}");
+                    notes.Add(LocalizationManager.Format(LocalizationKeys.AutoTestMemoryPatternCount, null, _report.MemoryPatterns.Count));
                     AutoTestPhase? phase = _active;
                     if (phase is not null) phase.Errors = totalErrors;
 
-                    return $"проверено шаблонов: {_report.MemoryPatterns.Count}, " +
-                           $"всего ошибок {totalErrors} ({string.Join(", ", notes)})";
+                    return LocalizationManager.Format(LocalizationKeys.AutoTestMemorySummary, null, _report.MemoryPatterns.Count, totalErrors, string.Join(", ", notes));
                 }));
         }
 
         if (_options.Has(ComponentKind.Gpu))
         {
-            plan.Add(("Видеокарта", "графическая нагрузка с проверкой артефактов",
+            plan.Add((LocalizationManager.Get("autotest.runner.text.ec2d93ea1ee4"), LocalizationManager.Get("autotest.runner.text.4fb1ad8658ea"),
                 async ct =>
                 {
-                    if (GpuWorkload is null) return "GPU-нагрузка недоступна";
+                    if (GpuWorkload is null) return LocalizationManager.Get("autotest.runner.text.4a89de3e986d");
 
                     (long errors, string details) = await Task.Run(
                         () => GpuWorkload(_options.PhaseDuration, ct), ct);
@@ -231,7 +230,7 @@ public sealed class AutoTestRunner
 
         if (_options.HasAnyStorage)
         {
-            plan.Add(("Накопители", "каждый диск отдельно: последовательные и произвольные операции",
+            plan.Add((LocalizationManager.Get("autotest.runner.text.41dbd2e98ac0"), LocalizationManager.Get("autotest.runner.text.309ce4aceb17"),
                 async ct =>
                 {
                     List<StorageDisk> disks = StorageInventory.Collect().ToList();
@@ -246,7 +245,7 @@ public sealed class AutoTestRunner
                         _ => _options.Has(ComponentKind.StorageOther),
                     }).ToList();
 
-                    if (disks.Count == 0) return "нет накопителей, подходящих под выбранные типы и диски";
+                    if (disks.Count == 0) return LocalizationManager.Get("autotest.runner.text.61a20f1bc067");
 
                     int megabytes = Math.Clamp(_options.DiskMegabytes, 32, 4096);
                     var summary = new List<string>();
@@ -261,15 +260,15 @@ public sealed class AutoTestRunner
                             StorageDeviceKind.Nvme => "NVMe SSD",
                             StorageDeviceKind.Sata => "SATA SSD",
                             StorageDeviceKind.Hdd => "HDD",
-                            StorageDeviceKind.UsbFlash => "USB-флешка",
-                            _ => "прочее",
+                            StorageDeviceKind.UsbFlash => LocalizationManager.Get("autotest.runner.text.ca5b6bbd1fc7"),
+                            _ => LocalizationManager.Get("autotest.runner.text.ff65711ff597"),
                         };
 
                         string? folder = StorageInventory.TestPathFor(disk);
                         if (folder is null)
                         {
                             _report.DiskResults.Add(new StorageDiskResult($"{disk.Model} [{deviceLabel}]", "—", 0, 0, 0, 0, null, 0,
-                                "нет доступного тома для теста"));
+                                LocalizationManager.Get("autotest.runner.text.8084b1401b68")));
                             continue;
                         }
 
@@ -283,27 +282,27 @@ public sealed class AutoTestRunner
                             BenchmarkResult writeResult = await Task.Run(
                                 () => BenchmarkSuite.DiskSequentialWrite(file, megabytes, ct), ct);
                             write = writeResult.Value;
-                            notes.Add($"запись {writeResult.ValueText} {writeResult.Unit}");
+                            notes.Add(LocalizationManager.Format(LocalizationKeys.AutoTestDiskWrite, null, writeResult.ValueText, writeResult.Unit));
 
                             BenchmarkResult readResult = await Task.Run(
                                 () => BenchmarkSuite.DiskSequentialRead(file, megabytes, ct), ct);
                             read = readResult.Value;
-                            notes.Add($"чтение {readResult.ValueText} {readResult.Unit}");
+                            notes.Add(LocalizationManager.Format(LocalizationKeys.AutoTestDiskRead, null, readResult.ValueText, readResult.Unit));
 
                             BenchmarkResult randomReadResult = await Task.Run(
                                 () => BenchmarkSuite.DiskRandom(file, write: false, operations: 2000, ct), ct);
                             randomRead = randomReadResult.Value;
-                            notes.Add($"4К чтение {randomReadResult.ValueText} {randomReadResult.Unit}");
+                            notes.Add(LocalizationManager.Format(LocalizationKeys.AutoTestDiskRandomRead, null, randomReadResult.ValueText, randomReadResult.Unit));
 
                             BenchmarkResult randomWriteResult = await Task.Run(
                                 () => BenchmarkSuite.DiskRandom(file, write: true, operations: 1000, ct), ct);
                             randomWrite = randomWriteResult.Value;
-                            notes.Add($"4К запись {randomWriteResult.ValueText} {randomWriteResult.Unit}");
+                            notes.Add(LocalizationManager.Format(LocalizationKeys.AutoTestDiskRandomWrite, null, randomWriteResult.ValueText, randomWriteResult.Unit));
                         }
                         catch (Exception ex)
                         {
                             errors = 1;
-                            notes.Add("ошибка теста: " + ex.Message);
+                            notes.Add(LocalizationManager.Get("autotest.runner.text.57e3dab19fd0") + ex.Message);
                         }
                         finally
                         {
@@ -335,18 +334,18 @@ public sealed class AutoTestRunner
 
         if (_options.IncludeCombinedLoad && _options.Has(ComponentKind.Cpu) && _options.Has(ComponentKind.Gpu))
         {
-            plan.Add(("Совмещённая нагрузка", "процессор и видеокарта одновременно — самый тяжёлый тепловой режим",
+            plan.Add((LocalizationManager.Get("autotest.runner.text.2104a3d5fe66"), LocalizationManager.Get("autotest.runner.text.a5599ed6fd3f"),
                 async ct =>
                 {
                     Task<string> cpuTask = Task.Run(() =>
                     {
                         CpuRenderResult result = CpuRenderBenchmark.RunMulti(_options.PhaseDuration, null, null, ct);
-                        return $"рендер: балл {result.ScoreText}";
+                        return LocalizationManager.Format(LocalizationKeys.AutoTestCpuRenderScore, null, result.ScoreText);
                     }, ct);
 
                     Task<string> gpuTask = Task.Run(() =>
                     {
-                        if (GpuWorkload is null) return "GPU-нагрузка недоступна";
+                        if (GpuWorkload is null) return LocalizationManager.Get("autotest.runner.text.4a89de3e986d");
                         (long errors, string details) = GpuWorkload(_options.PhaseDuration, ct);
                         AutoTestPhase? phase = _active;
                         if (phase is not null) phase.Errors += errors;
@@ -360,20 +359,20 @@ public sealed class AutoTestRunner
 
         if (_options.Has(ComponentKind.Npu))
         {
-            plan.Add(("Нейромодуль (NPU)", "проверка наличия и простая вычислительная нагрузка",
+            plan.Add((LocalizationManager.Get("autotest.runner.text.56475ba1c483"), LocalizationManager.Get("autotest.runner.text.3c376793e63e"),
                 async ct =>
                 {
                     bool present = _report.Components.Any(c => c.Kind == ComponentKind.Npu && c.Present);
-                    if (!present) return "нейромодуль в системе не обнаружен — проверка пропущена";
+                    if (!present) return LocalizationManager.Get("autotest.runner.text.30b96b6015f1");
 
                     double gflops = await Task.Run(() => NpuBenchmark.Run(TimeSpan.FromSeconds(10), ct), ct);
-                    return $"матричные вычисления: {gflops:0.0} Гфлоп/с";
+                    return LocalizationManager.Format(LocalizationKeys.AutoTestNpuResult, null, gflops);
                 }));
         }
 
         if (_options.Has(ComponentKind.Fans))
         {
-            plan.Add(("Вентиляторы", "ступени нагрузки: реагируют ли обороты",
+            plan.Add((LocalizationManager.Get("autotest.runner.text.ab83db4aafff"), LocalizationManager.Get("autotest.runner.text.af58eff7765a"),
                 async ct =>
                 {
                     Dictionary<string, double> idle = FanSnapshot();
@@ -434,28 +433,28 @@ public sealed class AutoTestRunner
 
                         string note = !spins
                             ? gpuFan
-                                ? "вентиляторы видеокарты стоят: это режим остановки при низкой температуре"
-                                : "вентилятор не вращается — вероятно, к этому разъёму ничего не подключено"
+                                ? LocalizationManager.Get("autotest.runner.text.b00e0f141c02")
+                                : LocalizationManager.Get("autotest.runner.text.db8e33a67b2d")
                             : responds
-                                ? $"обороты выросли с {idleRpm:0} до {loadRpm:0} об/мин"
-                                : $"обороты почти не изменились ({idleRpm:0} → {loadRpm:0} об/мин)";
+                                ? LocalizationManager.Format(LocalizationKeys.AutoTestFanUp, null, idleRpm, loadRpm)
+                                : LocalizationManager.Format(LocalizationKeys.AutoTestFanUnchanged, null, idleRpm, loadRpm);
 
-                        _report.FanResponses.Add(new FanResponse(fan, gpuFan ? "Видеокарта" : "Плата",
+                        _report.FanResponses.Add(new FanResponse(fan, gpuFan ? LocalizationManager.Get("autotest.runner.text.ec2d93ea1ee4") : LocalizationManager.Get("autotest.runner.text.6675978f1f78"),
                             idleRpm, loadRpm, maximum, responds, expected, note));
                         Report(_active!, $"{fan}: {note}");
                     }
 
                     return fans.Count == 0
-                        ? "датчики оборотов не отдали значения"
-                        : $"вентиляторов {fans.Count}, вращаются {applicable}, реагируют на нагрузку {responding}";
+                        ? LocalizationManager.Get("autotest.runner.text.2d3e56ff5225")
+                        : LocalizationManager.Format(LocalizationKeys.AutoTestFanSummary, null, fans.Count, applicable, responding);
                 }));
         }
 
-        plan.Add(("Остывание", "возврат температур к исходным значениям",
+        plan.Add((LocalizationManager.Get("autotest.runner.text.df29e62acef3"), LocalizationManager.Get("autotest.runner.text.ce8d5df1e700"),
             async ct =>
             {
                 await Task.Delay(TimeSpan.FromSeconds(Math.Max(5, _options.IdleDuration.TotalSeconds / 2)), ct);
-                return "контрольный замер после нагрузки";
+                return LocalizationManager.Get("autotest.runner.text.db23713f6ae4");
             }));
 
         return plan;
@@ -504,36 +503,36 @@ public sealed class AutoTestRunner
 
     private static void SampleInto(AutoTestPhase phase, IReadOnlyList<SensorRow> rows)
     {
-        Add(phase, "Процессор: температура", "°C", Max(rows, SummaryBuilder.Cpu, SensorType.Temperature));
-        Add(phase, "Процессор: загрузка", "%", First(rows, SummaryBuilder.Cpu, SensorType.Load, "CPU Total"));
-        Add(phase, "Процессор: частота", "МГц", First(rows, SummaryBuilder.Cpu, SensorType.Clock, "Cores (Average)")
+        Add(phase, LocalizationManager.Get("autotest.runner.text.b6d6aae3aa4c"), "°C", Max(rows, SummaryBuilder.Cpu, SensorType.Temperature));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.9f0945a25736"), "%", First(rows, SummaryBuilder.Cpu, SensorType.Load, "CPU Total"));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.51313e5a8280"), LocalizationManager.Get("autotest.runner.text.b6fe8f49e971"), First(rows, SummaryBuilder.Cpu, SensorType.Clock, "Cores (Average)")
             ?? Max(rows, SummaryBuilder.Cpu, SensorType.Clock));
-        Add(phase, "Процессор: мощность", "Вт", First(rows, SummaryBuilder.Cpu, SensorType.Power, "Package"));
-        Add(phase, "Процессор: напряжение", "В", Max(rows, SummaryBuilder.Cpu, SensorType.Voltage));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.87c01e77fb78"), LocalizationManager.Get("autotest.runner.text.93480c93832a"), First(rows, SummaryBuilder.Cpu, SensorType.Power, "Package"));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.8840db9a06d9"), LocalizationManager.Get("autotest.runner.text.b25cd718340a"), Max(rows, SummaryBuilder.Cpu, SensorType.Voltage));
 
-        Add(phase, "Видеокарта: температура", "°C", First(rows, SummaryBuilder.Gpu, SensorType.Temperature, "GPU Core")
+        Add(phase, LocalizationManager.Get("autotest.runner.text.571324022b3f"), "°C", First(rows, SummaryBuilder.Gpu, SensorType.Temperature, "GPU Core")
             ?? Max(rows, SummaryBuilder.Gpu, SensorType.Temperature));
-        Add(phase, "Видеокарта: hot spot", "°C", First(rows, SummaryBuilder.Gpu, SensorType.Temperature, "Hot Spot"));
-        Add(phase, "Видеокарта: загрузка", "%", First(rows, SummaryBuilder.Gpu, SensorType.Load, "GPU Core"));
-        Add(phase, "Видеокарта: мощность", "Вт", First(rows, SummaryBuilder.Gpu, SensorType.Power, "GPU Package"));
-        Add(phase, "Видеокарта: частота", "МГц", First(rows, SummaryBuilder.Gpu, SensorType.Clock, "GPU Core"));
-        Add(phase, "Видеокарта: вентилятор", "об/мин", Max(rows, SummaryBuilder.Gpu, SensorType.Fan));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.b33e10f24e85"), "°C", First(rows, SummaryBuilder.Gpu, SensorType.Temperature, "Hot Spot"));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.51edd88afc55"), "%", First(rows, SummaryBuilder.Gpu, SensorType.Load, "GPU Core"));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.ad135b2ebecc"), LocalizationManager.Get("autotest.runner.text.93480c93832a"), First(rows, SummaryBuilder.Gpu, SensorType.Power, "GPU Package"));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.f4f95c1b59de"), LocalizationManager.Get("autotest.runner.text.b6fe8f49e971"), First(rows, SummaryBuilder.Gpu, SensorType.Clock, "GPU Core"));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.6fada4cb110c"), LocalizationManager.Get("autotest.runner.text.ea7ec2e4f9be"), Max(rows, SummaryBuilder.Gpu, SensorType.Fan));
 
-        Add(phase, "Память: загрузка", "%", First(rows, SummaryBuilder.Ram, SensorType.Load, "Memory"));
-        Add(phase, "Память: занято", "ГБ", First(rows, SummaryBuilder.Ram, SensorType.Data, "Memory Used"));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.4bb009171464"), "%", First(rows, SummaryBuilder.Ram, SensorType.Load, "Memory"));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.34eab5aaa5e2"), LocalizationManager.Get("autotest.runner.text.e872c7ba83ac"), First(rows, SummaryBuilder.Ram, SensorType.Data, "Memory Used"));
 
-        Add(phase, "Накопители: температура", "°C", Max(rows, SummaryBuilder.Storage, SensorType.Temperature));
-        Add(phase, "Накопители: чтение", "МБ/с", Divide(Max(rows, SummaryBuilder.Storage, SensorType.Throughput, "Read"), 1024 * 1024));
-        Add(phase, "Накопители: запись", "МБ/с", Divide(Max(rows, SummaryBuilder.Storage, SensorType.Throughput, "Write"), 1024 * 1024));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.704c743cba2d"), "°C", Max(rows, SummaryBuilder.Storage, SensorType.Temperature));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.440b755a33a1"), LocalizationManager.Get("autotest.runner.text.de80c7e22d07"), Divide(Max(rows, SummaryBuilder.Storage, SensorType.Throughput, "Read"), 1024 * 1024));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.1dd00eb2f82a"), LocalizationManager.Get("autotest.runner.text.de80c7e22d07"), Divide(Max(rows, SummaryBuilder.Storage, SensorType.Throughput, "Write"), 1024 * 1024));
 
-        Add(phase, "Плата: температура", "°C", Max(rows, SummaryBuilder.Board, SensorType.Temperature));
-        Add(phase, "Вентиляторы: максимум", "об/мин", Max(rows, null, SensorType.Fan));
-        Add(phase, "Плата: +12 В", "В", Voltage(rows, 12.0, "+12", "12V"));
-        Add(phase, "Плата: +5 В", "В", Voltage(rows, 5.0, "+5V", "5VSB"));
-        Add(phase, "Плата: +3.3 В", "В", Voltage(rows, 3.3, "+3.3", "3.3V", "3VCC"));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.037fa6814fe0"), "°C", Max(rows, SummaryBuilder.Board, SensorType.Temperature));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.992e9d63b7e7"), LocalizationManager.Get("autotest.runner.text.ea7ec2e4f9be"), Max(rows, null, SensorType.Fan));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.d746378cbbce"), LocalizationManager.Get("autotest.runner.text.b25cd718340a"), Voltage(rows, 12.0, "+12", "12V"));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.a4e7ad1b5432"), LocalizationManager.Get("autotest.runner.text.b25cd718340a"), Voltage(rows, 5.0, "+5V", "5VSB"));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.858225f1d72a"), LocalizationManager.Get("autotest.runner.text.b25cd718340a"), Voltage(rows, 3.3, "+3.3", "3.3V", "3VCC"));
 
-        Add(phase, "Сеть: приём", "КБ/с", Divide(MaxThroughput(rows, "Download"), 1024));
-        Add(phase, "Сеть: отдача", "КБ/с", Divide(MaxThroughput(rows, "Upload"), 1024));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.ae40a8af7da7"), LocalizationManager.Get("autotest.runner.text.f58701a2be66"), Divide(MaxThroughput(rows, "Download"), 1024));
+        Add(phase, LocalizationManager.Get("autotest.runner.text.f424a3ffa35a"), LocalizationManager.Get("autotest.runner.text.f58701a2be66"), Divide(MaxThroughput(rows, "Upload"), 1024));
     }
 
     private static void Add(AutoTestPhase phase, string name, string unit, double? value)
@@ -623,8 +622,9 @@ public sealed class AutoTestRunner
         _report.Phases.Add(phase);
         _active = null;
         PhaseCompleted?.Invoke(phase);
-        Log($"Фаза «{phase.Name}» завершена за {phase.Duration.TotalSeconds:0} с" +
-            (phase.Errors > 0 ? $", ошибок {phase.Errors}" : ", ошибок нет"));
+        Log(phase.Errors > 0
+            ? LocalizationManager.Format(LocalizationKeys.AutoTestPhaseCompletedErrors, null, phase.Name, phase.Duration.TotalSeconds, phase.Errors)
+            : LocalizationManager.Format(LocalizationKeys.AutoTestPhaseCompleted, null, phase.Name, phase.Duration.TotalSeconds));
     }
 
     private void Report(AutoTestPhase phase, string message)

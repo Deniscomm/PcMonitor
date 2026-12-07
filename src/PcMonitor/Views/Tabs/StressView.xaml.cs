@@ -290,7 +290,7 @@ public partial class StressView : UserControl
                 return;
         }
         var initial = ReadThermals();
-        if (initial.Cpu >= StressThermalGuard.CpuLimit || initial.Gpu >= StressThermalGuard.GpuLimit)
+        if (StressThermalGuard.IsOverLimit(initial.Cpu, initial.Gpu, initial.Fresh))
         {
             Log("Запуск запрещён: температура уже достигла предела 95 °C CPU / 85 °C GPU.");
             return;

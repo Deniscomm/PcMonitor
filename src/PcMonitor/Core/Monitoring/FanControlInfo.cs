@@ -14,10 +14,10 @@ public sealed record FanControlInfo(
     public string Display => $"{Hardware} · {Name}";
 
     public string ModeText => Mode.Contains("Software", StringComparison.OrdinalIgnoreCase)
-        ? "ручной"
+        ? LocalizationManager.Get(LocalizationKeys.FansModeManual)
         : Mode.Contains("Default", StringComparison.OrdinalIgnoreCase)
-            ? "автоматический"
-            : Mode;
+            ? LocalizationManager.Get(LocalizationKeys.FansModeAutomatic)
+            : LocalizationManager.Get(LocalizationKeys.FansModeOther);
 
     public double Percent => Math.Clamp(Value, 0, 100);
 }

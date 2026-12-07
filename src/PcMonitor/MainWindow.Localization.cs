@@ -57,6 +57,7 @@ public partial class MainWindow
             SafetyInfoButton.Content = LocalizationManager.Get(LocalizationKeys.Safety, language);
             UpdateSidebarSelection();
             _osd?.ApplyLanguage(language);
+            _updatesWindow?.ApplyLanguage(language);
         }
         private void UpdateSidebarSelection()
         {

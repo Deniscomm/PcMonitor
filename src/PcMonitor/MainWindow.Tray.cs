@@ -54,6 +54,7 @@ public partial class MainWindow
                 menu.Items.Add(new WinForms.ToolStripSeparator());
                 menu.Items.Add(LocalizationManager.Get(LocalizationKeys.TrayExit, _settings.Language), null, (_, _) =>
                 {
+                    _trayExitRequested = true;
                     Close();
                 });
 
@@ -93,6 +94,7 @@ public partial class MainWindow
         }
         private void HideToTray(string? hint = null)
         {
+            _updatesWindow?.Hide();
             Hide();
             ShowInTaskbar = false;
 
@@ -103,6 +105,20 @@ public partial class MainWindow
                 hint ?? LocalizationManager.Get(LocalizationKeys.TrayHint, _settings.Language),
                 WinForms.ToolTipIcon.Info);
         }
+
+        private void ApplyStartupTrayPlacement()
+        {
+            if (_startupTrayPlacementApplied) return;
+            _startupTrayPlacementApplied = true;
+            if (_settings.StartInTray && _tray is not null) HideToTray();
+        }
+
+        private void MainWindow_StateChanged(object? sender, EventArgs e)
+        {
+            if (WindowState == WindowState.Minimized && _settings.MinimizeToTrayOnMinimize && _tray is not null)
+                HideToTray();
+        }
+
         private void RestoreFromTray()
         {
             Show();

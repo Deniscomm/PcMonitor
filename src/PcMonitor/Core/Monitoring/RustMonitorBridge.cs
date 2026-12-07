@@ -76,7 +76,10 @@ internal static class RustMonitorBridge
             }
             catch (Exception ex)
             {
-                error = "Rust monitor failed: " + ex.Message;
+                error = ex is FileNotFoundException fileNotFound &&
+                        string.Equals(Path.GetFileName(fileNotFound.FileName), "pcmonitor-native.exe", StringComparison.OrdinalIgnoreCase)
+                    ? LocalizationKeys.LogRustMonitorMissingExecutable
+                    : "Rust monitor failed: " + ex.Message;
                 StopLocked();
                 return Array.Empty<SensorReading>();
             }

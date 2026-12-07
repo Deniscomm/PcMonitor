@@ -115,21 +115,17 @@ public static class ComponentInventory
 
     private static ComponentInfo Npu()
     {
-        // Нейромодули встречаются у Intel Core Ultra (NPU 3.x/4), AMD Ryzen AI и Snapdragon.
-        string[] markers = { "npu", "neural", "ai boost", "ryzen ai", "hexagon", "vpu" };
-
         foreach (Dictionary<string, object?> device in Wmi.All("Win32_PnPEntity"))
         {
             string name = Wmi.Get(device, "Name");
             if (name.Length == 0) continue;
-            if (markers.Any(marker => name.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+            if (RustComponentDetectionBridge.IsNpuDeviceName(name))
                 return new ComponentInfo(ComponentKind.Npu, name, "нейромодуль обнаружен", true);
         }
 
         Dictionary<string, object?>? cpu = Wmi.One("Win32_Processor");
         string cpuName = Wmi.Get(cpu, "Name");
-        if (cpuName.Contains("Core Ultra", StringComparison.OrdinalIgnoreCase) ||
-            cpuName.Contains("Ryzen AI", StringComparison.OrdinalIgnoreCase))
+        if (RustComponentDetectionBridge.CpuSuggestsIntegratedNpu(cpuName))
         {
             return new ComponentInfo(ComponentKind.Npu, "NPU (в составе процессора)",
                 "процессор содержит нейромодуль, отдельного устройства в системе нет", true);
@@ -163,16 +159,13 @@ public static class ComponentInventory
             string mediaType = Wmi.Get(disk, "MediaType");
             string serial = Wmi.Get(disk, "SerialNumber");
 
-            bool isNvme = model.Contains("NVMe", StringComparison.OrdinalIgnoreCase) ||
-                          interfaceType.Contains("SCSI", StringComparison.OrdinalIgnoreCase) && model.Contains("NVMe", StringComparison.OrdinalIgnoreCase);
-
-            ComponentKind kind = isNvme
-                ? ComponentKind.StorageNvme
-                : mediaType.Contains("Removable", StringComparison.OrdinalIgnoreCase) || interfaceType.Contains("USB", StringComparison.OrdinalIgnoreCase)
-                    ? ComponentKind.StorageSata
-                    : mediaType.Contains("Fixed", StringComparison.OrdinalIgnoreCase) && !model.Contains("SSD", StringComparison.OrdinalIgnoreCase) && sizeGb > 0
-                        ? ComponentKind.StorageHdd
-                        : ComponentKind.StorageSata;
+            ComponentKind kind = RustStoragePolicyBridge.ClassifyTestComponent(
+                model, interfaceType, mediaType, sizeGb) switch
+            {
+                TestComponentStorageKind.Nvme => ComponentKind.StorageNvme,
+                TestComponentStorageKind.Hdd => ComponentKind.StorageHdd,
+                _ => ComponentKind.StorageSata,
+            };
 
             string kindText = kind switch
             {

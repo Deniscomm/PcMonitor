@@ -33,6 +33,8 @@ public sealed class FanProfile
     public void Normalize()
     {
         if (Mode is not (Bios or Manual or Linear or Graph or Mix)) Mode = Bios;
+        if (RustFanPolicyBridge.TryNormalizeProfile(this)) return;
+
         MinimumPercent = FiniteClamp(MinimumPercent, 0, 100, 30);
         MaximumPercent = FiniteClamp(MaximumPercent, MinimumPercent, 100, 100);
         ManualPercent = FiniteClamp(ManualPercent, 0, 100, 50);
@@ -54,6 +56,14 @@ public readonly record struct FanPoint(double Temperature, double Percent);
 public static class FanCurve
 {
     public static bool TryParse(string? text, out FanPoint[] points)
+    {
+        if (RustFanPolicyBridge.TryParseCurve(text, out points, out bool isValid))
+            return isValid;
+
+        return TryParseManaged(text, out points);
+    }
+
+    private static bool TryParseManaged(string? text, out FanPoint[] points)
     {
         var result = new List<FanPoint>();
         foreach (string part in (text ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -85,8 +95,13 @@ public static class FanCurve
 
     public static double Demand(FanProfile profile, double temperature)
     {
-        double desired = profile.Mode is FanProfile.Graph or FanProfile.Mix && TryParse(profile.Points, out FanPoint[] points)
-            ? Interpolate(points, temperature)
+        FanPoint[]? curvePoints = (profile.Mode is FanProfile.Graph or FanProfile.Mix)
+            && TryParse(profile.Points, out FanPoint[] parsedPoints) ? parsedPoints : null;
+        if (RustFanPolicyBridge.TryDemand(profile, temperature, curvePoints, out double nativeDemand))
+            return nativeDemand;
+
+        double desired = curvePoints is not null
+            ? Interpolate(curvePoints, temperature)
             : profile.MinimumPercent + (profile.MaximumPercent - profile.MinimumPercent) *
               Math.Clamp((temperature - profile.LowTemperature) / (profile.HighTemperature - profile.LowTemperature), 0, 1);
         return ClampOutput(profile, desired);
@@ -94,6 +109,9 @@ public static class FanCurve
 
     public static double ClampOutput(FanProfile profile, double desired)
     {
+        if (RustFanPolicyBridge.TryClampOutput(profile, desired, out double nativeOutput))
+            return nativeOutput;
+
         // Zero-RPM is explicit opt-in, otherwise avoid accidental stalls, including manual mode.
         if (profile.AllowStop && desired <= 0) return 0;
         return Math.Clamp(desired, Math.Max(profile.AllowStop ? 0 : 20, profile.MinimumPercent),

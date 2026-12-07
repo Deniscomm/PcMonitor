@@ -41,15 +41,24 @@ public partial class MainWindow : Window
     private readonly MonitorService _service = new();
     private readonly MonitorContext _context;
     private DiscordPresenceService? _discordPresence;
+    private readonly SensorPresenceTracker _sensorPresenceTracker = new();
+    private readonly ThresholdAlertTracker _thresholdAlertTracker = new();
 
     private CsvWriter? _logger;
     private OsdWindow? _osd;
     private DateTime _lastAlarm = DateTime.MinValue;
+    private DateTime _lastApplicationLogSnapshot = DateTime.MinValue;
+    private DateTime _lastCsvSample = DateTime.MinValue;
+    private DateTime _lastDiskSpaceCheck = DateTime.MinValue;
+    private DateTime _lastDiskSpaceErrorLog = DateTime.MinValue;
+    private bool? _diskSpaceWarningActive;
     private bool _ready;
     private int _firstSnapshotApplied;
     private WinForms.NotifyIcon? _tray;
     private WinForms.ToolStripMenuItem? _trayOsdItem;
     private bool _trayHintShown;
+    private bool _trayExitRequested;
+    private bool _startupTrayPlacementApplied;
     private readonly HashSet<int> _loadedTabs = new();
 
     public MainWindow()
@@ -59,6 +68,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         StartupDiagnostics.Mark("MainWindow.xaml.initialized");
 
+        InitializeUpdatesIndicator();
+
         _context = new MonitorContext(_settings, _service);
         _service.Interval = _settings.Interval;
         StartupDiagnostics.Mark("context.created");
@@ -67,7 +78,9 @@ public partial class MainWindow : Window
         StartupDiagnostics.Mark("overview.loaded");
 
         _service.SnapshotReady += OnSnapshotReady;
-        _service.Failed += OnServiceFailed;
+        _service.FailedLocalized += OnServiceFailed;
+        _service.Warning += OnServiceWarning;
+        _service.SensorReadFailed += OnSensorReadFailed;
 
         RestoreUiState();
         ApplyInterfaceMode();
@@ -78,9 +91,17 @@ public partial class MainWindow : Window
         ElevationBadge.Visibility = _service.IsElevated ? Visibility.Collapsed : Visibility.Visible;
 
         SetupTray();
+        if (_settings.StartInTray && _settings.StressTestsAccepted is not null && _tray is not null)
+        {
+            WindowState = WindowState.Minimized;
+            ShowInTaskbar = false;
+        }
+        StateChanged += MainWindow_StateChanged;
         _ready = true;
         UpdateDiscordPresence();
         StartupDiagnostics.Mark("MainWindow.ready");
+
+        Application.Current.SessionEnding += OnApplicationSessionEnding;
 
         if (_settings.OsdEnabled)
             ToggleOsd(true);
